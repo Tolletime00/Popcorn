@@ -167,6 +167,7 @@ body[data-view=edit] #tabs,body[data-view=track] #tabs,body[data-view=install] #
 .ex.pair .set{border-radius:10px}
 .ex.pair .set[data-tag=B]{background:var(--fill);padding-left:6px;padding-right:6px;margin:0 -6px}
 .ex.pair .i b{font-weight:500;color:var(--acc)}
+.ex.trio .set.rs{margin-top:6px;border-radius:0;box-shadow:0 -1px 0 var(--line)}   /* three to a round: a line where each new round starts */
 
 /* ---------- the sets slider (1 to 5) */
 .slider{position:relative;height:44px;touch-action:none;cursor:pointer;--p:.5}
@@ -332,10 +333,21 @@ const localDay = iso => { const d = new Date(iso); if (isNaN(d)) return ''; cons
 const localTime = iso => { const d = new Date(iso); if (isNaN(d)) return ''; const p = n => String(n).padStart(2, '0'); return `${p(d.getHours())}:${p(d.getMinutes())}`; };
 const minutes = (a, b) => Math.max(1, Math.round((new Date(b) - new Date(a)) / 60000));
 const MAX_SETS = 5;
-// A superset: an exercise paired with the one right after it, done in alternating rounds.
+// A superset: two or three exercises in a row, each linked to the one right after it, done in alternating rounds.
+const MAX_SUPERSET = 3;
 const pairedWithNext = (exs, i) => !!(exs[i] && exs[i + 1] && exs[i].supersetWith && exs[i].supersetWith === exs[i + 1].id);
 const pairedWithPrev = (exs, i) => i > 0 && pairedWithNext(exs, i - 1);
-const tidyPairs = exs => exs.forEach((e, i) => { if (e.supersetWith && !(exs[i + 1] && exs[i + 1].id === e.supersetWith)) e.supersetWith = null; });
+const tidyPairs = exs => {   // drop links to an exercise that is no longer right below, and never let a superset run past three
+  exs.forEach((e, i) => { if (e.supersetWith && !(exs[i + 1] && exs[i + 1].id === e.supersetWith)) e.supersetWith = null; });
+  let n = 1;
+  exs.forEach((e, i) => { if (pairedWithNext(exs, i)) { if (n >= MAX_SUPERSET) { e.supersetWith = null; n = 1; } else n++; } else n = 1; });
+};
+const groupsOf = exs => {   // the routine as blocks: [i] for an exercise on its own, [i, i+1] or [i, i+1, i+2] for a superset
+  const gs = [];
+  for (let i = 0; i < exs.length; i++) { const g = [i]; while (g.length < MAX_SUPERSET && pairedWithNext(exs, i)) g.push(++i); gs.push(g); }
+  return gs;
+};
+const groupAt = (exs, i) => groupsOf(exs).find(g => g.includes(i)) || [i];
 // A set's unit is lb, kg, or 'bw': bodyweight, no weight at all.
 const NEXT_UNIT = { lb: 'kg', kg: 'bw', bw: 'lb' };
 const unitText = u => u === 'bw' ? 'bodyweight' : u;
@@ -577,7 +589,8 @@ function readBackup(text) {
   }
   return { kind: 'routines', items: [...map.values()].map(g => {
     const exercises = g.rows.sort((a, b) => a.order - b.order).map(x => ({ id: 'e' + uid(), name: x.name, sets: x.sets, reps: x.reps, repsHigh: x.repsHigh, ...(x.timed ? { timed: true } : {}), supersetWith: null, pair: x.pair }));
-    exercises.forEach((e, i) => { if (e.pair && exercises[i + 1] && !(i > 0 && exercises[i - 1].supersetWith)) e.supersetWith = exercises[i + 1].id; delete e.pair; });
+    exercises.forEach((e, i) => { if (e.pair && exercises[i + 1]) e.supersetWith = exercises[i + 1].id; delete e.pair; });
+    tidyPairs(exercises);   // at most three to a superset
     return { id: 'r' + uid(), name: g.name, created: new Date().toISOString(), updated: new Date().toISOString(), exercises };
   }) };
 }
@@ -624,8 +637,7 @@ function tidyRoutine(id) {
 
 /* ================================================================== the workout */
 function startWorkout(r) {
-  const groups = [];
-  for (let i = 0; i < r.exercises.length; i++) { if (pairedWithNext(r.exercises, i)) { groups.push([i, i + 1]); i++; } else groups.push([i]); }
+  const groups = groupsOf(r.exercises);
   active = {
     id: 'w' + uid(), routineId: r.id, name: r.name, started: new Date().toISOString(), unit: settings.unit, groups,
     exercises: r.exercises.map(e => {
@@ -652,7 +664,7 @@ function setValues(s, e) {   // what a set counts as, given what was typed and w
 async function finishWorkout() {
   const per = active.exercises.map((e, i) => ({ i, name: e.name, ...(e.timed ? { timed: true } : {}), sets: e.sets.filter(s => s.done || (e.timed ? typedTime(s) != null : String(s.reps).trim() !== '')).map(s => setValues(s, e)).filter(s => e.timed ? s.secs != null : s.reps != null) }));
   const kept = per.filter(e => e.sets.length);
-  for (const g of active.groups || []) if (g.length === 2 && kept.some(e => e.i === g[0]) && kept.some(e => e.i === g[1])) kept.find(e => e.i === g[0]).superset = true;
+  for (const g of active.groups || []) { const k = g.map(i => kept.find(e => e.i === i)).filter(Boolean); for (let n = 0; n < k.length - 1; n++) k[n].superset = true; }   // superset: true means "done with the next one" 
   const done = kept.map(({ i, ...e }) => e);
   if (!done.length) {
     openSheet(`${head('Nothing recorded yet')}<p class="foot">Tap the circle next to a set once you’ve done it, then finish. Or discard this workout.</p>
@@ -830,13 +842,15 @@ const VIEWS = {
           <button type="button" class="addset">+ Add set</button>
         </div>`;
       }
-      const [ai, bi] = g, A = active.exercises[ai], B = active.exercises[bi];
+      const TAGS = 'ABC', ms = g.map(ei => active.exercises[ei]);   // two or three exercises, done in rounds: A, B(, C), then A again
       let rows = '';
-      for (let si = 0; si < Math.max(A.sets.length, B.sets.length); si++) { if (A.sets[si]) rows += setRow(A, ai, A.sets[si], si, 'A'); if (B.sets[si]) rows += setRow(B, bi, B.sets[si], si, 'B'); }
-      return `<div class="ex pair" data-g="${gi}">
-        <div class="exh"><span class="pairtag">Superset</span><span class="tg">alternate A and B</span></div>
-        <div class="pn"><b>A</b><span class="n">${esc(A.name)}</span><span class="tg">${targetText(A.target)}</span></div>
-        <div class="pn"><b>B</b><span class="n">${esc(B.name)}</span><span class="tg">${targetText(B.target)}</span></div>
+      for (let si = 0; si < Math.max(...ms.map(m => m.sets.length)); si++) {
+        let first = true;
+        g.forEach((ei, k) => { const m = ms[k]; if (!m.sets[si]) return; let r = setRow(m, ei, m.sets[si], si, TAGS[k]); if (first && si > 0 && g.length > 2) r = r.replace('<div class="set', '<div class="set rs'); first = false; rows += r; });
+      }
+      return `<div class="ex pair${g.length > 2 ? ' trio' : ''}" data-g="${gi}">
+        <div class="exh"><span class="pairtag">Superset</span><span class="tg">alternate ${g.length > 2 ? 'A, B and C' : 'A and B'}</span></div>
+        ${ms.map((m, k) => `<div class="pn"><b>${TAGS[k]}</b><span class="n">${esc(m.name)}</span><span class="tg">${targetText(m.target)}</span></div>`).join('')}
         ${rows}
         <button type="button" class="addset">+ Add a round</button>
       </div>`;
@@ -928,13 +942,13 @@ const VIEWS = {
   edit(page) {
     const r = routineById(page.id);
     if (!r) { back(); return; }
-    const row = (e, i) => `<li class="exc${pairedWithNext(r.exercises, i) ? ' pair-a' : pairedWithPrev(r.exercises, i) ? ' pair-b' : ''}" data-i="${i}">
-      ${pairedWithNext(r.exercises, i) ? '<span class="pairtag">Superset</span>' : ''}
+    const row = (e, i) => { const head = pairedWithNext(r.exercises, i) && !pairedWithPrev(r.exercises, i); return `<li class="exc${head ? ' pair-a' : pairedWithPrev(r.exercises, i) ? ' pair-b' : ''}" data-i="${i}">
+      ${head ? `<span class="pairtag">Superset${groupAt(r.exercises, i).length > 2 ? ' of three' : ''}</span>` : ''}
       <div class="l1"><input class="field" type="text" list="exnames" value="${esc(e.name)}" placeholder="Exercise" autocapitalize="words" autocorrect="off" enterkeyhint="done" data-k="name" aria-label="Exercise ${i + 1}"><button type="button" class="icon-btn" data-opt aria-label="Options for exercise ${i + 1}">${ICON.more}</button></div>
       <div class="l2"><label>Sets</label><div class="slider" data-sets style="--p:${(Math.min(MAX_SETS, Math.max(1, e.sets)) - 1) / (MAX_SETS - 1)}"><div class="rail"><div class="fill"></div></div><div class="ticks">${'<i></i>'.repeat(MAX_SETS)}</div><div class="thumb">${Math.min(MAX_SETS, Math.max(1, e.sets))}</div><input type="range" min="1" max="${MAX_SETS}" step="1" value="${Math.min(MAX_SETS, Math.max(1, e.sets))}" data-k="sets" aria-label="Sets for exercise ${i + 1}"></div></div>
       ${e.timed ? '<div class="l3 tm"><label>Time</label><span class="tx">Minutes and seconds are recorded for each set</span></div>'
         : `<div class="l3"><label for="r${i}">Reps</label><input class="num" id="r${i}" type="text" inputmode="numeric" value="${esc(e.reps ?? '')}" placeholder="–" data-k="reps" aria-label="Reps, or the low end of a range"><span class="to">to</span><input class="num" type="text" inputmode="numeric" value="${esc(e.repsHigh ?? '')}" placeholder="–" data-k="repsHigh" aria-label="High end of the rep range, optional"><span class="hint">optional</span></div>`}
-    </li>`;
+    </li>`; };
     viewEl.innerHTML = `<section class="editor">
       <header class="bar"><button type="button" class="icon-btn" id="back" aria-label="Back">${ICON.back}</button><h2 id="ttl">${esc(r.name || 'New routine')}</h2><button type="button" class="icon-btn" id="more" aria-label="Routine options">${ICON.more}</button></header>
       <div class="name"><input class="field" id="rn" type="text" value="${esc(r.name)}" placeholder="Routine name" autocapitalize="words" enterkeyhint="done" aria-label="Routine name"></div>
@@ -976,12 +990,18 @@ const VIEWS = {
     const repaint = () => { page.scroll = viewEl.scrollTop; exs.innerHTML = r.exercises.map(row).join(''); viewEl.scrollTop = page.scroll; };
     exs.addEventListener('click', e => {
       const b = e.target.closest('[data-opt]'); if (!b) return;
-      const i = +b.closest('.exc').dataset.i, ex = r.exercises[i], nxt = r.exercises[i + 1];
-      const inPair = pairedWithNext(r.exercises, i) || pairedWithPrev(r.exercises, i);
-      const canPair = !inPair && nxt && !pairedWithNext(r.exercises, i + 1);
+      const i = +b.closest('.exc').dataset.i, ex = r.exercises[i];
+      const g = groupAt(r.exercises, i), inSet = g.length > 1, lastI = g[g.length - 1];
+      const after = r.exercises[lastI + 1], ga = after ? groupAt(r.exercises, lastI + 1) : [];   // the exercise below this one, or below its superset
+      const total = g.length + ga.length, canJoin = !!after && total <= MAX_SUPERSET;
+      const nm = x => x && x.name.trim() ? esc(x.name.trim()) : 'the next exercise';
+      const joinSub = canJoin ? `Alternate sets of the ${total === 3 ? 'three' : 'two'}` : after ? (inSet ? 'A superset can have three exercises at most' : 'That one is already in a superset of three') : 'Add an exercise below it first';
+      const edge = inSet && g.length > 2 && (i === g[0] || i === lastI);   // the first or last of three can step out and leave the other two together
       openSheet(`${head(ex.name.trim() || `Exercise ${i + 1}`)}
-        ${inPair ? '<button type="button" class="item" data-split><span class="l">Split the superset</span><span class="s">Back to one exercise at a time</span></button>'
-          : `<button type="button" class="item" data-pair ${canPair ? '' : 'disabled'}><span class="l">Superset with ${nxt && nxt.name.trim() ? esc(nxt.name.trim()) : 'the next exercise'}</span><span class="s">${canPair ? 'Alternate sets of the two' : nxt ? 'That one is already in a superset' : 'Add an exercise below it first'}</span></button>`}
+        ${!inSet ? `<button type="button" class="item" data-pair ${canJoin ? '' : 'disabled'}><span class="l">Superset with ${nm(after)}</span><span class="s">${joinSub}</span></button>`
+          : `${g.length < MAX_SUPERSET ? `<button type="button" class="item" data-pair ${canJoin ? '' : 'disabled'}><span class="l">Add ${nm(after)} to the superset</span><span class="s">${joinSub}</span></button>` : ''}
+            ${edge ? '<button type="button" class="item" data-out><span class="l">Take this one out of the superset</span><span class="s">The other two stay a superset</span></button>' : ''}
+            <button type="button" class="item" data-split><span class="l">Split the superset</span><span class="s">Back to one exercise at a time</span></button>`}
         ${ex.timed ? '<button type="button" class="item" data-timed><span class="l">Track weight and reps instead</span><span class="s">Back to weight × reps for each set</span></button>'
           : '<button type="button" class="item" data-timed><span class="l">Track time instead of reps</span><span class="s">Minutes and seconds for each set, like a run or a row</span></button>'}
         <button type="button" class="item" data-mv="-1" ${i === 0 ? 'disabled' : ''}><span class="l">Move up</span></button>
@@ -996,13 +1016,19 @@ const VIEWS = {
           if (mv && !mv.disabled) {
             const j = i + +mv.dataset.mv, a = r.exercises[i], c = r.exercises[j];
             [r.exercises[i], r.exercises[j]] = [c, a];
-            if (a.supersetWith === c.id || c.supersetWith === a.id) { const lo = Math.min(i, j); r.exercises[lo].supersetWith = r.exercises[lo + 1].id; r.exercises[lo + 1].supersetWith = null; }   // a pair moves as a pair
+            if (g.includes(j)) g.forEach((k, n) => { r.exercises[k].supersetWith = n < g.length - 1 ? r.exercises[k + 1].id : null; });   // reordered inside its superset: the superset stays whole
             tidyPairs(r.exercises); saveRoutines(1); repaint(); closeSheet();
           }
-          if (ev.target.closest('[data-rm]')) { r.exercises.splice(i, 1); tidyPairs(r.exercises); saveRoutines(1); repaint(); closeSheet(); }
+          if (ev.target.closest('[data-rm]')) {   // out of the middle of three: the two either side stay together
+            const bridge = pairedWithPrev(r.exercises, i) && pairedWithNext(r.exercises, i) ? r.exercises[i + 1].id : null;
+            r.exercises.splice(i, 1);
+            if (bridge) r.exercises[i - 1].supersetWith = bridge;
+            tidyPairs(r.exercises); saveRoutines(1); repaint(); closeSheet();
+          }
           const pr = ev.target.closest('[data-pair]');
-          if (pr && !pr.disabled) { ex.supersetWith = nxt.id; saveRoutines(1); repaint(); closeSheet(); }
-          if (ev.target.closest('[data-split]')) { (pairedWithNext(r.exercises, i) ? ex : r.exercises[i - 1]).supersetWith = null; saveRoutines(1); repaint(); closeSheet(); }
+          if (pr && !pr.disabled) { r.exercises[lastI].supersetWith = after.id; tidyPairs(r.exercises); saveRoutines(1); repaint(); closeSheet(); }
+          if (ev.target.closest('[data-out]')) { (i === g[0] ? ex : r.exercises[i - 1]).supersetWith = null; saveRoutines(1); repaint(); closeSheet(); }
+          if (ev.target.closest('[data-split]')) { g.forEach(k => { r.exercises[k].supersetWith = null; }); saveRoutines(1); repaint(); closeSheet(); }
         });
       });
     });
@@ -1050,7 +1076,7 @@ const VIEWS = {
     viewEl.innerHTML = `<section class="detail">
       <header class="bar"><button type="button" class="icon-btn" id="back" aria-label="Back">${ICON.back}</button><h2>${esc(w.name)}</h2><button type="button" class="icon-btn" id="more" aria-label="Workout options">${ICON.more}</button></header>
       <p class="when">${esc(longFmt.format(new Date(w.started)))}, ${esc(timeFmt.format(new Date(w.started)))} · ${minutes(w.started, w.finished || w.started)} min · ${plural(setCount(w), 'set', 'sets')}</p>
-      ${w.exercises.map((e, i) => `<div class="ex${i > 0 && w.exercises[i - 1].superset ? ' pair-b' : ''}">${e.superset ? '<span class="pairtag">Superset</span>' : ''}<div class="exh"><span class="n">${esc(e.name)}</span></div>${e.sets.map((s, i) => `<div class="sl"><span class="i">${i + 1}</span>${
+      ${w.exercises.map((e, i) => `<div class="ex${i > 0 && w.exercises[i - 1].superset ? ' pair-b' : ''}">${e.superset && !(i > 0 && w.exercises[i - 1].superset) ? '<span class="pairtag">Superset</span>' : ''}<div class="exh"><span class="n">${esc(e.name)}</span></div>${e.sets.map((s, i) => `<div class="sl"><span class="i">${i + 1}</span>${
         s.secs != null ? `<span>${fmtTime(s.secs)}</span><span class="x"></span><span></span>`
         : s.unit === 'bw' ? `<span><span class="u">bodyweight</span></span><span class="x">×</span><span>${esc(s.reps)}</span>`
         : `<span>${s.weight == null ? '–' : esc(fmtNum(s.weight))} <span class="u">${esc(s.unit || w.unit || settings.unit)}</span></span><span class="x">×</span><span>${esc(s.reps)}</span>`}</div>`).join('')}</div>`).join('')}
