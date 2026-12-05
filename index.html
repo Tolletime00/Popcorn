@@ -541,7 +541,7 @@ function toast(msg) {
   const t = $('#toast');
   t.textContent = msg; t.classList.add('on');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('on'), 2600);
+  toastTimer = setTimeout(() => t.classList.remove('on'), Math.max(2600, msg.length * 60));   // a longer message stays up long enough to read
 }
 
 const sheets = $('#sheets');
@@ -663,18 +663,25 @@ function readBackup(text) {
   return { kind, rows: out };
 }
 
+// Restoring adds to what is on the phone and never takes anything away. A movie already here keeps its rating unless the backup
+// rated it on a later day; a movie rated here since the backup stays off the watchlist; a watchlist movie already here keeps its star and date.
 async function restore(fileList) {
   const jobs = [];
   for (const f of fileList) { let b = null; try { b = readBackup(await f.text()); } catch { /* unreadable */ } if (b && b.rows.length) jobs.push(b); }
   if (!jobs.length) { toast(fileList.length > 1 ? 'Those files have no ratings or watchlist in them.' : 'That file has no ratings or watchlist in it.'); return; }
+  jobs.sort((a, b) => (a.kind === 'watch') - (b.kind === 'watch'));   // ratings first, so a movie rated in the backup doesn't land on the watchlist too
   const total = jobs.reduce((n, j) => n + j.rows.length, 0);
   openSheet(`<div class="progress"><p id="rp">Restoring ${plural(total, 'movie', 'movies')}…</p><p class="s">Keep ${APP} open until this finishes.</p></div>`);
   const rp = () => $('#rp');
-  let done = 0, added = 0, addedW = 0, missed = 0, offline = false;
+  let done = 0, added = 0, updated = 0, kept = 0, addedW = 0, missed = 0, offline = false;
   const stamp = Date.now();
+  const newerInFile = (row, old) => !!row.at && (!old.at || localDay(row.at) > localDay(old.at));   // the backup's rating is from a later day than the phone's
   for (const job of jobs) for (const row of job.rows) {
     let d = null, id = row.id;
-    if (!offline) {
+    // A movie the phone already has in full, and keeps as it is, needs no lookup
+    const here = id ? (job.kind === 'watch' ? byId(id) || watch.find(w => w.id === id) : byId(id)) : null;
+    const settled = here && here.full && (job.kind === 'watch' || !newerInFile(row, here));
+    if (!offline && !settled) {
       try {
         if (!id) {   // a hand-made spreadsheet with no IDs: look the title up
           const q = { query: row.title, include_adult: 'false', language: 'en-US', page: '1' };
@@ -682,25 +689,32 @@ async function restore(fileList) {
           const hit = rank((await tmdb('/search/movie', q)).results || [], row.title)[0];
           id = hit ? hit.id : null;
         }
-        if (id) d = await fetchDetails(id);
+        if (id && !(byId(id) || watch.find(w => w.id === id) || {}).full) d = await fetchDetails(id);
       } catch (e) { if (e.kind === 'offline' || e.kind === 'key') offline = true; }
     }
     done++;
+    const fill = (old, extra = {}) => { if (d && !old.full) Object.assign(old, { title: d.title || old.title, year: d.year ?? old.year ?? null, poster: d.poster ?? old.poster ?? null, genres: d.genres, full: true, ...extra }); };
     if (!id) { missed++; }
     else if (job.kind === 'watch') {
       const old = watch.find(w => w.id === id);
-      const rec = { id, title: (d && d.title) || row.title, year: (d && d.year) ?? row.year ?? null, poster: (d && d.poster) ?? (old && old.poster) ?? null,
-        genres: d ? d.genres : (old && old.genres) || [], overview: (d && d.overview) || (old && old.overview) || '',
-        added: row.at || (old && old.added) || new Date(stamp - done * 1000).toISOString(), full: !!d || !!(old && old.full), star: row.star ?? !!(old && old.star) };
-      if (old) Object.assign(old, rec); else watch.push(rec);
-      addedW++;
+      if (byId(id)) { /* rated since: it stays off the watchlist */ }
+      else if (old) fill(old, d ? { overview: d.overview || old.overview || '' } : {});   // already on the watchlist: keep its star and date, fill in what's missing
+      else {
+        watch.push({ id, title: (d && d.title) || row.title, year: (d && d.year) ?? row.year ?? null, poster: (d && d.poster) ?? null,
+          genres: d ? d.genres : [], overview: (d && d.overview) || '', added: row.at || new Date(stamp - done * 1000).toISOString(), full: !!d, star: !!row.star });
+        addedW++;
+      }
     } else {
       const old = byId(id);
-      const rec = { id, title: (d && d.title) || row.title, year: (d && d.year) ?? row.year, poster: (d && d.poster) ?? (old && old.poster) ?? null,
-        rating: row.rating, at: row.at || (old && old.at) || new Date(stamp - done * 1000).toISOString(),
-        genres: d ? d.genres : (old && old.genres) || [], directors: d ? d.directors : (old && old.directors) || [], cast: d ? d.cast : (old && old.cast) || [], full: !!d || !!(old && old.full) };
-      if (old) Object.assign(old, rec); else ratings.push(rec);
-      added++;
+      if (old && !newerInFile(row, old)) {   // the phone's rating is as new as the backup's or newer: it stays
+        if (old.rating !== row.rating) kept++;
+        fill(old, d ? { directors: d.directors, cast: d.cast } : {});
+      } else {
+        const rec = { id, title: (d && d.title) || row.title, year: (d && d.year) ?? row.year, poster: (d && d.poster) ?? (old && old.poster) ?? null,
+          rating: row.rating, at: row.at || new Date(stamp - done * 1000).toISOString(),
+          genres: d ? d.genres : (old && old.genres) || [], directors: d ? d.directors : (old && old.directors) || [], cast: d ? d.cast : (old && old.cast) || [], full: !!d || !!(old && old.full) };
+        if (old) { Object.assign(old, rec); updated++; } else { ratings.push(rec); added++; }
+      }
     }
     if (rp()) rp().textContent = `Restoring ${done} of ${total}…`;
     if (done % 20 === 0) { persist(); persistWatch(); }
@@ -711,7 +725,10 @@ async function restore(fileList) {
   const parts = [];
   if (added) parts.push(plural(added, 'rating', 'ratings'));
   if (addedW) parts.push(`${plural(addedW, 'movie', 'movies')} to watch`);
-  toast(`Restored ${parts.join(' and ') || 'nothing'}.` + (missed ? ` ${plural(missed, 'row', 'rows')} couldn’t be matched.` : '') + (offline ? ' Posters will fill in when you’re online.' : ''));
+  let msg = parts.length ? `Added ${parts.join(' and ')}.` : 'Everything in that backup is already here.';
+  if (updated) msg += ` Updated ${plural(updated, 'rating', 'ratings')} the backup had newer.`;
+  if (kept) msg += ` Kept ${plural(kept, 'rating', 'ratings')} you’ve changed since.`;
+  toast(msg + (missed ? ` ${plural(missed, 'row', 'rows')} couldn’t be matched.` : '') + (offline ? ' Posters will fill in when you’re online.' : ''));
   if (offline) backfill();
 }
 $('#pick').addEventListener('change', e => { const fs = [...(e.target.files || [])]; e.target.value = ''; if (fs.length) restore(fs); });
