@@ -142,6 +142,7 @@ body[data-view=movie] #tabs,body[data-view=install] #tabs{display:none}
 .sec .chev{display:grid;place-items:center;width:22px;height:22px;margin-right:-4px;color:var(--ink-3);transition:transform .15s}
 .sec .chev svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .sec[aria-expanded=false] .chev{transform:rotate(-90deg)}
+.sec[aria-expanded=false] .ct{padding:3px 10px;border-radius:12px;background:var(--fill);color:var(--ink);font-size:13px}   /* a folded level says so plainly */
 button.sec{padding-bottom:10px}
 button.sec:active{opacity:.6}
 button.sec[aria-expanded=false]{padding-bottom:14px}
@@ -1042,14 +1043,14 @@ const VIEWS = {
     if (!ratings.length) body = '<p class="note">No ratings yet. Rate a movie and it lands here.</p>';
     else if (!list.length) body = `<p class="note">Nothing in your log matches “${esc(q)}”. Try a title, genre, year, director, actor or a rating (1–5, or 6 to ${MAX}).</p>`;
     else {
-      body = q ? `<p class="found">${plural(list.length, 'movie', 'movies')} for “${esc(q)}”</p>` : '';
+      body = `<p class="found">${q ? `${plural(list.length, 'movie', 'movies')} for “${esc(q)}”` : `${plural(ratings.length, 'movie', 'movies')} rated`}</p>`;
       for (let r = MAX; r >= MIN; r--) {
-        const g = list.filter(x => x.rating === r);
+        const g = list.filter(x => LV(x.rating).v === r);   // every stored rating lands in a level, even one outside 5 to 10
         if (!g.length) continue;
         const off = folded.has(r);
         body += q
           ? `<div class="sec r${r}">${chipHTML(r)}<span class="nm">${esc(nameOf(r))}</span><span class="ct">${g.length}</span></div>`
-          : `<button type="button" class="sec r${r}" data-r="${r}" aria-expanded="${!off}" aria-label="${esc(nameOf(r))}, ${plural(g.length, 'movie', 'movies')}, ${off ? 'hidden' : 'shown'}">${chipHTML(r)}<span class="nm">${esc(nameOf(r))}</span><span class="ct">${g.length}</span><span class="chev">${ICON.chev}</span></button>`;
+          : `<button type="button" class="sec r${r}" data-r="${r}" aria-expanded="${!off}" aria-label="${esc(nameOf(r))}, ${plural(g.length, 'movie', 'movies')}, ${off ? 'hidden' : 'shown'}">${chipHTML(r)}<span class="nm">${esc(nameOf(r))}</span><span class="ct">${off ? `${g.length} hidden · tap to show` : g.length}</span><span class="chev">${ICON.chev}</span></button>`;
         body += `<ul class="list tight"${off ? ' hidden' : ''}>${g.map(m => `<li>${rowHTML({ ...m, rating: 0 }, { size: 's' })}</li>`).join('')}</ul>`;
       }
     }
