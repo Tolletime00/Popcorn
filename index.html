@@ -147,6 +147,12 @@ button.sec{padding-bottom:10px}
 button.sec:active{opacity:.6}
 button.sec[aria-expanded=false]{padding-bottom:14px}
 .found{padding:6px 20px 0;font-size:13px;color:var(--ink-2)}
+.fix{margin:8px 20px 4px;padding:14px 16px;border-radius:16px;background:var(--fill);font-size:15px;line-height:1.4;color:var(--ink-2)}
+.fix b{font-weight:500;color:var(--ink)}
+.fix .acts{display:flex;gap:10px;margin-top:12px}
+.fix .acts>*{height:40px;padding:0 16px;border-radius:20px;display:inline-grid;place-items:center;font-size:15px;font-weight:500;background:var(--bg);color:var(--ink);cursor:pointer}
+.fix .acts .go{background:var(--gold);color:#000}
+li.guess .mrow::after{content:'best guess';align-self:center;margin-left:auto;padding:2px 8px;border-radius:10px;background:var(--fill);font-size:12px;color:var(--ink-2);white-space:nowrap}
 
 /* ---------- Watchlist */
 .watch{min-height:100%}
@@ -368,6 +374,16 @@ if (meta.scale !== 10) {   // rated on the old 1-to-5 scale (or the 1-to-10 befo
   meta.scale = 10; LS.set(K.meta, meta);
   hiddenLevels.clear(); LS.set(K.fold, []);
 }
+// Repair: a copy of the app from before the six-level scale folded these ratings back onto its 1-to-5 scale (5 and 6 became 3,
+// 7 and 8 became 4, 9 and 10 became 5). This version never stores anything under 5, so a 3 or a 4 gives it away. Everything rated
+// before the newest such rating was folded too. Each one goes back to its likeliest level and is marked as a guess: restoring a
+// backup puts it right, and so does rating it again.
+if (meta.scale === 10 && ratings.some(r => r.rating < MIN)) {
+  const T = ratings.filter(r => r.rating < MIN).reduce((t, r) => (r.at || '') > t ? r.at || '' : t, '');
+  for (const r of ratings) if (r.rating < MIN || (r.rating === MIN && (r.at || '') <= T)) { r.folded = r.rating; r.rating = fromFive(r.rating); r.guess = true; }
+  LS.set(K.ratings, ratings); meta.unsaved = (meta.unsaved || 0) + 1; LS.set(K.meta, meta);
+}
+const guesses = () => ratings.filter(r => r.guess).length;
 
 function persist(changes = 0) {
   if (!LS.set(K.ratings, ratings)) toast('Couldn’t save on this phone. Its storage may be full.');
@@ -598,7 +614,19 @@ function csvOf(header, rows) {
 const toCSV = () => csvOf(['Title', 'Year', `Rating (${MIN}-${MAX})`, 'Date Rated', 'TMDB ID'], sorted(ratings).map(r => [r.title, r.year ?? '', r.rating, localDay(r.at), r.id]));   // 5 in the file is the "1–5" level
 const watchCSV = () => csvOf(['Title', 'Year', 'Date Added', 'TMDB ID', 'Starred'], watch.map(w => [w.title, w.year ?? '', localDay(w.added), w.id, w.star ? 'yes' : '']));
 
-async function backup() {
+async function backup(anyway = false) {
+  if (!anyway && guesses()) {   // a backup now would save the guesses over the good file in OneDrive
+    const ng = guesses();
+    openSheet(`<div class="head"><h2>Restore first?</h2><button type="button" class="icon-btn" data-close aria-label="Close">${ICON.close}</button></div>
+      <p class="about" style="padding:0 24px 8px;font-size:15px">${plural(ng, 'rating is', 'ratings are')} still a best guess. Backing up now would save ${ng === 1 ? 'that guess' : 'those guesses'} over your last good backup.</p>
+      <label class="item" for="pick" id="bfirst"><span class="l">Restore from a backup first</span><span class="s">Puts the guesses back exactly and keeps everything since</span></label>
+      <button type="button" class="item" id="banyway"><span class="l">Back up anyway</span><span class="s">Save the ratings as they are now</span></button>`, el => {
+      $('[data-close]', el).addEventListener('click', () => closeSheet());
+      $('#bfirst', el).addEventListener('click', e => { if (!getKey()) { e.preventDefault(); toast('Add your movie database key first.'); keySheet(); } });
+      $('#banyway', el).addEventListener('click', () => backup(true));
+    });
+    return;
+  }
   const files = [];
   if (ratings.length) files.push({ name: CSV_NAME, text: toCSV(), type: 'text/csv' });
   if (watch.length) files.push({ name: WATCH_NAME, text: watchCSV(), type: 'text/csv' });
@@ -658,8 +686,14 @@ function readBackup(text) {
   }
   // Every file lands on this scale: the 1-to-5 version's file level by level, as does any unmarked file with nothing over 5; otherwise the numbers are already 1-to-10 and anything under 5 means "1–5"
   if (kind === 'ratings') {
-    const conv = tag === `rating${MIN}${MAX}` ? fromTen : tag === 'rating15' || !out.some(r => r.rating > 5) ? fromFive : fromTen;
-    for (const r of out) r.rating = conv(r.rating);
+    const own = tag === `rating${MIN}${MAX}`;
+    const conv = own ? fromTen : tag === 'rating15' || !out.some(r => r.rating > 5) ? fromFive : fromTen;
+    // A file this version saved after an old copy folded the ratings: its 3s and 4s, and its 5s from no later than them, are only guesses
+    const T = own ? out.filter(r => r.rating < MIN).reduce((t, r) => (r.at || '') > t ? r.at || '' : t, '') : '';
+    for (const r of out) {
+      if (own && (r.rating < MIN || (T && r.rating === MIN && (r.at || '') <= T))) { r.rating = fromFive(r.rating); r.guess = true; }   // never put over a rating on the phone
+      else r.rating = conv(r.rating);
+    }
   }
   return { kind, rows: out };
 }
@@ -674,14 +708,14 @@ async function restore(fileList) {
   const total = jobs.reduce((n, j) => n + j.rows.length, 0);
   openSheet(`<div class="progress"><p id="rp">Restoring ${plural(total, 'movie', 'movies')}…</p><p class="s">Keep ${APP} open until this finishes.</p></div>`);
   const rp = () => $('#rp');
-  let done = 0, added = 0, updated = 0, kept = 0, addedW = 0, missed = 0, offline = false;
+  let done = 0, added = 0, updated = 0, kept = 0, fixed = 0, addedW = 0, missed = 0, offline = false;
   const stamp = Date.now();
   const newerInFile = (row, old) => !!row.at && (!old.at || localDay(row.at) > localDay(old.at));   // the backup's rating is from a later day than the phone's
   for (const job of jobs) for (const row of job.rows) {
     let d = null, id = row.id;
     // A movie the phone already has in full, and keeps as it is, needs no lookup
     const here = id ? (job.kind === 'watch' ? byId(id) || watch.find(w => w.id === id) : byId(id)) : null;
-    const settled = here && here.full && (job.kind === 'watch' || !newerInFile(row, here));
+    const settled = here && here.full && (job.kind === 'watch' || row.guess || (!here.guess && !newerInFile(row, here)));
     if (!offline && !settled) {
       try {
         if (!id) {   // a hand-made spreadsheet with no IDs: look the title up
@@ -707,14 +741,16 @@ async function restore(fileList) {
       }
     } else {
       const old = byId(id);
-      if (old && !newerInFile(row, old)) {   // the phone's rating is as new as the backup's or newer: it stays
+      if (old && row.guess) { fill(old, d ? { directors: d.directors, cast: d.cast } : {}); }   // the backup's own number is only a guess: the phone keeps its
+      else if (old && !old.guess && !newerInFile(row, old)) {   // the phone's rating is as new as the backup's or newer: it stays
         if (old.rating !== row.rating) kept++;
         fill(old, d ? { directors: d.directors, cast: d.cast } : {});
       } else {
         const rec = { id, title: (d && d.title) || row.title, year: (d && d.year) ?? row.year, poster: (d && d.poster) ?? (old && old.poster) ?? null,
           rating: row.rating, at: row.at || new Date(stamp - done * 1000).toISOString(),
           genres: d ? d.genres : (old && old.genres) || [], directors: d ? d.directors : (old && old.directors) || [], cast: d ? d.cast : (old && old.cast) || [], full: !!d || !!(old && old.full) };
-        if (old) { Object.assign(old, rec); updated++; } else { ratings.push(rec); added++; }
+        if (row.guess) rec.guess = true;
+        if (old) { const was = old.guess; Object.assign(old, rec); if (!row.guess) { delete old.guess; delete old.folded; } if (was) fixed++; else updated++; } else { ratings.push(rec); added++; }
       }
     }
     if (rp()) rp().textContent = `Restoring ${done} of ${total}…`;
@@ -726,9 +762,11 @@ async function restore(fileList) {
   const parts = [];
   if (added) parts.push(plural(added, 'rating', 'ratings'));
   if (addedW) parts.push(`${plural(addedW, 'movie', 'movies')} to watch`);
-  let msg = parts.length ? `Added ${parts.join(' and ')}.` : 'Everything in that backup is already here.';
+  let msg = parts.length ? `Added ${parts.join(' and ')}.` : fixed ? '' : 'Everything in that backup is already here.';
+  if (fixed) msg = `Put back ${plural(fixed, 'rating', 'ratings')} from the backup.` + (msg ? ' ' + msg : '');
   if (updated) msg += ` Updated ${plural(updated, 'rating', 'ratings')} the backup had newer.`;
   if (kept) msg += ` Kept ${plural(kept, 'rating', 'ratings')} you’ve changed since.`;
+  if (guesses()) msg += ` ${plural(guesses(), 'rating is', 'ratings are')} still a best guess.`;
   toast(msg + (missed ? ` ${plural(missed, 'row', 'rows')} couldn’t be matched.` : '') + (offline ? ' Posters will fill in when you’re online.' : ''));
   if (offline) backfill();
 }
@@ -1020,7 +1058,7 @@ const VIEWS = {
         overview: (d && d.overview) || (old && old.overview) || m.overview || '',
         full: !!d || !!(old && old.full),
       };
-      if (old) Object.assign(old, rec); else ratings.push(rec);
+      if (old) { Object.assign(old, rec); delete old.guess; delete old.folded; } else ratings.push(rec);   // rated again: no longer a guess
       persist(1);
       if (listed) { watch = watch.filter(w => w.id !== m.id); persistWatch(); }   // watched: it leaves the watchlist
       if (!rec.full) page.details.then(() => applyDetails(m.id, page.got));
@@ -1043,7 +1081,10 @@ const VIEWS = {
     if (!ratings.length) body = '<p class="note">No ratings yet. Rate a movie and it lands here.</p>';
     else if (!list.length) body = `<p class="note">Nothing in your log matches “${esc(q)}”. Try a title, genre, year, director, actor or a rating (1–5, or 6 to ${MAX}).</p>`;
     else {
-      body = `<p class="found">${q ? `${plural(list.length, 'movie', 'movies')} for “${esc(q)}”` : `${plural(ratings.length, 'movie', 'movies')} rated`}</p>`;
+      const ng = guesses();
+      body = (ng && !q ? `<div class="fix"><p><b>${plural(ng, 'rating was', 'ratings were')} scrambled by an old copy of ${APP}</b> and ${ng === 1 ? 'has' : 'have'} been set back to ${ng === 1 ? 'its' : 'their'} likeliest level, marked “best guess.” Restore your backup to put ${ng === 1 ? 'it' : 'them'} back exactly; anything rated since the backup is kept.</p>
+        <div class="acts"><label class="go" for="pick" id="fixrestore">Restore from a backup</label><button type="button" id="fixshow">Show them</button></div></div>` : '')
+        + `<p class="found">${q ? `${plural(list.length, 'movie', 'movies')} for “${esc(q)}”` : `${plural(ratings.length, 'movie', 'movies')} rated`}</p>`;
       for (let r = MAX; r >= MIN; r--) {
         const g = list.filter(x => LV(x.rating).v === r);   // every stored rating lands in a level, even one outside 5 to 10
         if (!g.length) continue;
@@ -1051,7 +1092,7 @@ const VIEWS = {
         body += q
           ? `<div class="sec r${r}">${chipHTML(r)}<span class="nm">${esc(nameOf(r))}</span><span class="ct">${g.length}</span></div>`
           : `<button type="button" class="sec r${r}" data-r="${r}" aria-expanded="${!off}" aria-label="${esc(nameOf(r))}, ${plural(g.length, 'movie', 'movies')}, ${off ? 'hidden' : 'shown'}">${chipHTML(r)}<span class="nm">${esc(nameOf(r))}</span><span class="ct">${off ? `${g.length} hidden · tap to show` : g.length}</span><span class="chev">${ICON.chev}</span></button>`;
-        body += `<ul class="list tight"${off ? ' hidden' : ''}>${g.map(m => `<li>${rowHTML({ ...m, rating: 0 }, { size: 's' })}</li>`).join('')}</ul>`;
+        body += `<ul class="list tight"${off ? ' hidden' : ''}>${g.map(m => `<li${m.guess ? ' class="guess"' : ''}>${rowHTML({ ...m, rating: 0 }, { size: 's' })}</li>`).join('')}</ul>`;
       }
     }
     viewEl.innerHTML = `<section>
@@ -1068,6 +1109,10 @@ const VIEWS = {
     const clear = $('#clear');
     if (clear) clear.addEventListener('click', () => { page.q = ''; page.scroll = 0; render(); });
     $('#more').addEventListener('click', moreSheet);
+    const fixShow = $('#fixshow');
+    if (fixShow) fixShow.addEventListener('click', () => { page.q = 'best guess'; page.scroll = 0; render(); });
+    const fixRestore = $('#fixrestore');
+    if (fixRestore) fixRestore.addEventListener('click', e => { if (!getKey()) { e.preventDefault(); toast('Add your movie database key first.'); keySheet(); } });
     $('#loglist').addEventListener('click', e => {
       const h = e.target.closest('button.sec[data-r]');
       if (h) {   // hide or show one rating level, and remember it
@@ -1196,7 +1241,7 @@ const ALIASES = { 'sci-fi': 'science fiction', scifi: 'science fiction', 'rom-co
 function matches(r, query) {
   let q = fold(query);
   for (const [k, v] of Object.entries(ALIASES)) q = q.replace(new RegExp('(^|\\s)' + reRe(k) + '(?=\\s|$)', 'g'), '$1' + v);
-  const hay = fold([r.title, nameOf(r.rating), chipOf(r.rating), ...(r.genres || []), ...(r.directors || []), ...(r.cast || [])].join(' | '));
+  const hay = fold([r.title, nameOf(r.rating), chipOf(r.rating), r.guess ? 'best guess' : '', ...(r.genres || []), ...(r.directors || []), ...(r.cast || [])].join(' | '));
   const title = fold(r.title);
   const lvl = n => Math.max(MIN, +n);   // 1 to 5 all mean the "1–5" level
   return q.split(/\s+/).filter(Boolean).every(t => {

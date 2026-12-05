@@ -32,7 +32,7 @@ Nothing has to be rebuilt. The app is this repository's GitHub Pages address.
 2. Tap Share, then Add to Home Screen. Keep "Open as Web App" on and tap Add.
 3. Open Movies from the Home Screen.
 4. Paste your TMDB key. It is on themoviedb.org under Settings, then API (the one called API Key).
-5. Go to Log, tap the three dots, choose "Restore from a backup" and pick `Movie Ratings.csv` and `Watchlist.csv` from OneDrive. Restoring only adds: a rating already on the phone stays as it is unless the backup rated that movie on a later day, a movie rated since the backup stays off the watchlist, and nothing on the phone is removed.
+5. Go to Log, tap the three dots, choose "Restore from a backup" and pick `Movie Ratings.csv` and `Watchlist.csv` from OneDrive. If an old saved copy of the app ever folds the ratings back onto its 1 to 5 scale, the app notices (no rating here is ever under 5), sets each one back to its likeliest level marked "best guess", and restoring a backup puts them back exactly. Restoring only adds: a rating already on the phone stays as it is unless the backup rated that movie on a later day, a movie rated since the backup stays off the watchlist, and nothing on the phone is removed.
 
 Two things to know:
 
