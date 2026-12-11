@@ -1,0 +1,13 @@
+{
+  "name": "Meds",
+  "short_name": "Meds",
+  "description": "A dose timer: tap when you take a medication and a countdown shows when the next dose is due.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "icons": [
+    { "src": "apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
