@@ -78,6 +78,13 @@ body[data-view=install] #tabs{display:none}
 .icon-btn{position:relative;min-width:44px;height:44px;display:grid;place-items:center;border-radius:22px}
 .icon-btn svg{width:22px;height:22px}
 .icon-btn .dot{position:absolute;top:9px;right:8px;width:8px;height:8px;border-radius:4px;background:var(--acc)}
+.icon-btn:disabled{color:var(--ink-3);opacity:.55;cursor:default}
+#undo:not(:disabled):active{background:var(--fill)}
+/* The Calendar's bar stays put while the days scroll under it, so Undo is always in reach. */
+.bar .grp{display:flex;align-items:center}
+.bar .grp:last-child{justify-content:flex-end}
+.cal .bar{grid-template-columns:88px minmax(0,1fr) 88px;position:-webkit-sticky;position:sticky;top:0;z-index:5;background:var(--bg);padding-bottom:4px;margin-bottom:-4px}
+.cal .bar.shade{box-shadow:0 1px 0 var(--line)}
 .lead{font-size:28px;line-height:1.14;font-weight:300;letter-spacing:-.005em;text-align:center;text-wrap:balance}
 .help{font-size:15px;line-height:1.4;color:var(--ink-2);text-align:center;text-wrap:pretty}
 .note{padding:40px 32px;text-align:center;color:var(--ink-2);font-size:17px;line-height:1.4}
@@ -115,6 +122,8 @@ button.secname{font:inherit;font-size:17px;font-weight:500;text-align:left}
 .row.bye{overflow:hidden;animation:bye .28s ease-in forwards}
 @keyframes bye{to{opacity:0;min-height:0;height:0;padding-top:0;padding-bottom:0;transform:translateX(24px)}}
 .row.bye .ck,.row.bye .tx{padding:0}
+.row.back{animation:back 1.8s ease-out}   /* what Undo just put back or changed shows for a moment */
+@keyframes back{0%,30%{background:rgba(191,90,242,.3)}100%{background:rgba(191,90,242,0)}}
 .row .ck{width:44px;height:44px;display:grid;place-items:center;color:var(--ink-3)}
 .row .ck i{width:24px;height:24px;border-radius:12px;box-shadow:inset 0 0 0 1.5px var(--ink-3);display:grid;place-items:center;color:transparent;transition:background .15s,box-shadow .15s,color .15s}
 .row .ck svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
@@ -180,6 +189,7 @@ button.secname{font:inherit;font-size:17px;font-weight:500;text-align:left}
 /* ---------- toast */
 #toast{position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top));z-index:40;width:max-content;max-width:calc(100% - 48px);padding:10px 18px;border-radius:21px;background:var(--ink);color:var(--bg);font-size:15px;line-height:1.3;text-align:center;opacity:0;transform:translate(-50%,-10px);transition:opacity .2s,transform .2s;pointer-events:none}
 #toast.on{opacity:1;transform:translate(-50%,0)}
+#toast.low{top:calc(60px + env(safe-area-inset-top))}   /* under the Calendar's bar, so it never covers Undo */
 
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
@@ -252,11 +262,12 @@ const ICON = {
   check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   star: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.7 5.5 6 .9-4.4 4.2 1.1 6-5.4-2.9-5.4 2.9 1.1-6L3.3 9.6l6-.9z"/></svg>',
   grip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M7 9h10M7 15h10"/></svg>',
+  undo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 13.5 4 9l4.5-4.5"/><path d="M4.5 9H14a5.5 5.5 0 0 1 0 11h-3.5"/></svg>',
 };
 
 /* ================================================================== storage
    Everything stays in this phone's storage for the Home Screen app. */
-const K = { tasks: 'todo.tasks', routine: 'todo.routine', monthly: 'todo.monthly', sections: 'todo.sections', special: 'todo.special', routineDone: 'todo.routineDone', days: 'todo.days', meta: 'todo.meta', skip: 'todo.skipInstall', seeded: 'todo.seeded' };
+const K = { tasks: 'todo.tasks', routine: 'todo.routine', monthly: 'todo.monthly', sections: 'todo.sections', special: 'todo.special', routineDone: 'todo.routineDone', days: 'todo.days', meta: 'todo.meta', undo: 'todo.undo', skip: 'todo.skipInstall', seeded: 'todo.seeded' };
 const LS = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
@@ -272,10 +283,13 @@ const dayInfo = day => days[day] || (days[day] = {});
 let meta = Object.assign({ unsaved: 0, lastBackup: null }, LS.get(K.meta, {}));
 
 const full = () => toast('Couldn’t save on this phone. Its storage may be full.');
-function persist(changes = 0) {
+// Saves everything. A change made on the Calendar comes with a note of what it was (what), and Undo keeps a step for it.
+function persist(changes = 0, what) {
   const ok = LS.set(K.tasks, tasks) && LS.set(K.routine, routine) && LS.set(K.monthly, monthly) && LS.set(K.sections, sections) && LS.set(K.special, special) && LS.set(K.routineDone, routineDone) && LS.set(K.days, days);
   if (!ok) full();
   if (changes) { meta.unsaved = (meta.unsaved || 0) + changes; LS.set(K.meta, meta); }
+  if (what && state.tab === 'cal') record(what, diff(base));
+  base = snap();
 }
 const taskById = id => tasks.find(t => t.id === id);
 const routineById = id => routine.find(t => t.id === id);
@@ -284,6 +298,129 @@ const isDivider = id => { const r = routineById(id); return !!(r && r.divider); 
 const specialById = id => special.find(t => t.id === id);
 const sectionById = id => sections.find(s => s.id === id);
 const byOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0);
+
+/* ================================================================== undo
+   The Calendar's Undo button steps back through the changes made on the Calendar, the newest first.
+   A step keeps only what its change touched: an item's fields as they were, an item that was taken out, or the id of one that was put in.
+   So stepping back leaves alone whatever has been done since on the other tabs. Steps are saved, so closing the app doesn't lose them. */
+const UNDO_MAX = 30, UNDO_AGE = 24 * 60 * 60 * 1000;
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const LISTS = {   // each list of items: how to read it, and how to swap it for another
+  tasks: [() => tasks, v => { tasks = v; }], routine: [() => routine, v => { routine = v; }], monthly: [() => monthly, v => { monthly = v; }],
+  sections: [() => sections, v => { sections = v; }], special: [() => special, v => { special = v; }],
+};
+const MAPS = { routineDone: () => routineDone, days: () => days };
+const STORE = { task: 'tasks', routine: 'routine', monthly: 'monthly', special: 'special' };   // a row's kind -> the list it lives in
+const snap = () => JSON.stringify({ tasks, routine, monthly, sections, special, routineDone, days });
+let base = snap();   // everything as it was last saved; the next change is measured against it
+let undo = arr(LS.get(K.undo, [])).filter(s => s && typeof s === 'object' && typeof s.at === 'number' && Array.isArray(s.patch) && s.patch.every(p => p && typeof p === 'object' && typeof p.in === 'string'));   // the steps, oldest first
+// A step lasts a day. One about a weekly or monthly item on a single day goes once that day has left the Calendar.
+const fresh = s => Date.now() - s.at < UNDO_AGE && !(s.day && s.day < today());
+const saveUndo = () => LS.set(K.undo, undo.length ? undo : null);
+function canUndo() {   // also drops the steps that have had their day
+  const n = undo.length;
+  undo = undo.filter(fresh);
+  if (undo.length !== n) saveUndo();
+  return undo.some(usable);
+}
+const paintUndo = () => { const b = $('#undo'); if (b) b.disabled = !canUndo(); };
+
+// What changed between the saved text (from) and now, written as what it would take to go back.
+function diff(from) {
+  const was = JSON.parse(from), out = [];
+  for (const [name, [get]] of Object.entries(LISTS)) {
+    const live = x => !(name === 'tasks' && x.done);   // an item ticked a moment ago is as good as gone: it leaves the list when its tick finishes
+    const old = arr(was[name]).filter(live), cur = get().filter(live), now = new Map(cur.map(x => [x.id, x])), had = new Set(old.map(x => x.id));
+    old.forEach((o, at) => {
+      const c = now.get(o.id);
+      if (!c) { out.push({ in: name, del: o, at }); return; }   // taken out: going back puts it where it was
+      const set = {}, unset = [];
+      for (const k of new Set([...Object.keys(o), ...Object.keys(c)])) if (!same(o[k], c[k])) { if (k in o) set[k] = o[k]; else unset.push(k); }
+      if (Object.keys(set).length || unset.length) out.push({ in: name, id: o.id, set, unset });
+    });
+    for (const c of cur) if (!had.has(c.id)) out.push({ in: name, add: c.id });   // put in: going back takes it out
+  }
+  for (const [name, get] of Object.entries(MAPS)) {
+    const old = was[name] && typeof was[name] === 'object' ? was[name] : {}, cur = get();
+    for (const key of new Set([...Object.keys(old), ...Object.keys(cur)])) if (!same(old[key], cur[key])) out.push({ in: name, key, had: key in old, was: key in old ? old[key] : null });
+  }
+  return out;
+}
+// The item with this id in one of the lists, if it is there. One ticked a moment ago, its tick still showing, counts as gone.
+const there = (name, id) => LISTS[name][0]().find(x => x.id === id && !(name === 'tasks' && x.done));
+// One line of a step: would going back change anything (really false), or do it (really true). An item that has gone since is left alone.
+function back(p, really) {
+  if (LISTS[p.in]) {
+    const [get, put] = LISTS[p.in], list = get();
+    if (p.del) { if (there(p.in, p.del.id)) return false; if (really) { const rest = list.filter(x => x.id !== p.del.id); rest.splice(Math.min(p.at, rest.length), 0, p.del); put(rest); } return true; }
+    if (p.add) { if (!there(p.in, p.add)) return false; if (really) put(list.filter(x => x.id !== p.add)); return true; }
+    const x = there(p.in, p.id);
+    if (!x) return false;
+    let hit = false;
+    for (const [k, v] of Object.entries(p.set || {})) if (!same(x[k], v)) { hit = true; if (really) x[k] = v; }
+    for (const k of arr(p.unset)) if (k in x) { hit = true; if (really) delete x[k]; }
+    return hit;
+  }
+  const map = MAPS[p.in] ? MAPS[p.in]() : null;
+  if (!map) return false;
+  if (p.had) { if (same(map[p.key], p.was)) return false; if (really) map[p.key] = p.was; return true; }
+  if (!(p.key in map)) return false;
+  if (really) delete map[p.key];
+  return true;
+}
+// what: { say: the message Undo shows afterwards, focus: the row to show { kind, id, day }, day: the one day a weekly or monthly row's step is about }
+function record(what, patch) {
+  if (!patch.length) return null;
+  const step = { at: Date.now(), say: what.say, focus: what.focus || null, day: what.day || null, patch };
+  undo.push(step);
+  while (undo.length > UNDO_MAX) undo.shift();
+  saveUndo(); paintUndo();
+  return step;
+}
+function forget(step) {
+  const i = undo.indexOf(step);
+  if (i >= 0) { undo.splice(i, 1); saveUndo(); paintUndo(); }
+}
+// A step can be taken back if it is recent, its item is still there to change (unless the step itself took the item out), and it would change something.
+function usable(s) {
+  if (!fresh(s)) return false;
+  const f = s.focus, name = f && f.id ? STORE[f.kind] : null;
+  if (name && !s.patch.some(p => p.del && p.del.id === f.id) && !there(name, f.id)) return false;
+  return s.patch.some(p => back(p, false));
+}
+let undoneAt = 0;
+function undoLast() {
+  const now = Date.now(), since = now - undoneAt;
+  if (since >= 0 && since < 250) return;   // a double tap takes back one step, not two
+  undoneAt = now;
+  settle();
+  let step = null;
+  while (undo.length && !step) { const s = undo.pop(); if (usable(s)) { for (const p of s.patch) back(p, true); step = s; } }
+  saveUndo();
+  if (!step) { paintUndo(); toast('Nothing to undo.', true); return; }
+  persist(1);
+  render(true);
+  toast(typeof step.say === 'string' && step.say ? step.say : 'Undone.', true);
+  reveal(step.focus);
+}
+// Shows the row Undo just put back or changed: scrolls to it if it is out of sight, and lights it for a moment.
+function reveal(f) {
+  if (!f || !f.id || !STORE[f.kind]) return;
+  const q = `.row[data-kind="${f.kind}"][data-id="${CSS.escape(f.id)}"]`, rows = $$(f.day ? `${q}[data-day="${CSS.escape(f.day)}"]` : q, viewEl);
+  if (!rows.length) return;
+  const bar = $('.cal .bar', viewEl), head = bar ? bar.offsetHeight : 0, vb = viewEl.getBoundingClientRect();
+  const seen = r => { const b = r.getBoundingClientRect(); return b.top >= vb.top + head && b.bottom <= vb.bottom; };
+  if (!rows.some(seen)) {
+    const b = rows[0].getBoundingClientRect(), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    viewEl.scrollTo({ top: Math.max(0, viewEl.scrollTop + b.top - vb.top - Math.max(head + 56, vb.height * .3)), behavior: calm ? 'auto' : 'smooth' });
+  }
+  for (const r of rows) r.classList.add('back');
+}
+// How an item is named in Undo's messages.
+const nm = s => { s = String(s || '').trim(); return s.length > 30 ? s.slice(0, 28).trimEnd() + '…' : s; };
+const isBack = text => `“${nm(text)}” is back.`;
+const asItWas = text => `“${nm(text)}” is back to how it was.`;
+const backOn = (text, day) => validDay(day) ? `“${nm(text)}” is back on ${fmtShort(day)}.` : `“${nm(text)}” is off the Calendar again.`;
 
 /* ================================================================== the yearly dates
    Holidays follow rules (the third Monday of January); birthdays are a month and a day. */
@@ -371,7 +508,11 @@ function render(keepScroll) {
   for (const b of $$('#tabs button')) { if (b.dataset.tab === state.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   VIEWS[name](page);
   viewEl.scrollTop = page.scroll || 0;
+  shade();
 }
+// The Calendar's bar gets a hairline under it once the days have scrolled beneath.
+function shade() { const b = $('.cal .bar', viewEl); if (b) b.classList.toggle('shade', viewEl.scrollTop > 0); }
+viewEl.addEventListener('scroll', shade, { passive: true });
 $('#tabs').addEventListener('click', e => {
   const b = e.target.closest('button[data-tab]');
   if (!b) return;
@@ -383,7 +524,11 @@ $('#tabs').addEventListener('click', e => {
 
 /* ================================================================== small UI services */
 let toastTimer;
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 2600); }
+function toast(msg, low) {   // low: just under the Calendar's bar instead of over it
+  const t = $('#toast');
+  t.textContent = msg; t.classList.toggle('low', !!low); t.classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), Math.max(2600, 1400 + msg.length * 45));
+}
 
 const sheets = $('#sheets');
 let sheetTurn = 0;
@@ -466,7 +611,7 @@ function enableDrag(root, onDrop) {
   root.addEventListener('click', e => { if (Date.now() - dropped < 500) { e.stopPropagation(); e.preventDefault(); } }, true);   // letting go is not a tap
   root.addEventListener('pointerdown', e => {
     const row = e.target.closest('.row[data-drag]');
-    if (!row || e.button || e.target.closest('.ck') || drag) return;
+    if (!row || e.button || e.target.closest('.ck') || drag || row.classList.contains('done')) return;   // a row just ticked is on its way out: it stays put
     press = { row, x: e.clientX, y: e.clientY, id: e.pointerId, timer: 0 };
     if (e.target.closest('.hd')) { e.preventDefault(); lift(); }   // the grip: no wait
     else press.timer = setTimeout(lift, 300);                        // anywhere else: a short hold first
@@ -479,9 +624,11 @@ function enableDrag(root, onDrop) {
   root.addEventListener('pointerup', e => { if (drag && e.pointerId === drag.id) drop(true); cancel(); });
   root.addEventListener('pointercancel', e => { if (drag && e.pointerId === drag.id) drop(false); cancel(); });   // the browser took the touch: put the row back
   root.addEventListener('contextmenu', e => { if (e.target.closest('.row[data-drag]')) e.preventDefault(); });
+  // Where a row sits: its list, and its place among the rows there that can move.
+  const spot = row => { const list = row.closest('[data-list]'); return list ? `${list.dataset.list}#${$$('.row[data-drag]', list).indexOf(row)}` : ''; };
   function lift() {
     const row = press.row, box = row.getBoundingClientRect();
-    drag = { row, id: press.id, dx: press.x - box.left, dy: press.y - box.top, x: press.x, y: press.y, from: (row.closest('[data-list]') || { dataset: {} }).dataset.list };
+    drag = { row, id: press.id, dx: press.x - box.left, dy: press.y - box.top, x: press.x, y: press.y, from: (row.closest('[data-list]') || { dataset: {} }).dataset.list, home: spot(row) };
     try { row.setPointerCapture(press.id); } catch { /* not a pointer we can hold */ }
     const ghost = document.createElement('div');
     ghost.className = 'ghost'; ghost.style.width = box.width + 'px';
@@ -516,34 +663,43 @@ function enableDrag(root, onDrop) {
   }
   function scrollLoop() {   // the list scrolls when the row is held near the top or bottom edge
     if (!drag) return;
-    const b = viewEl.getBoundingClientRect(), edge = 70;
-    if (drag.y < b.top + edge) viewEl.scrollTop -= Math.ceil((b.top + edge - drag.y) / 6);
+    const b = viewEl.getBoundingClientRect(), edge = 70, bar = $('.cal .bar', viewEl), top = b.top + (bar ? bar.offsetHeight : 0);   // the Calendar's bar covers the top of the list
+    if (drag.y < top + edge) viewEl.scrollTop -= Math.ceil(Math.min(edge, top + edge - drag.y) / 6);
     else if (drag.y > b.bottom - edge) viewEl.scrollTop += Math.ceil((drag.y - (b.bottom - edge)) / 6);
     raf = requestAnimationFrame(scrollLoop);
   }
   function drop(keep) {
     cancelAnimationFrame(raf);
-    const row = drag.row, from = drag.from;
+    const row = drag.row, from = drag.from, moved = spot(row) !== drag.home;
     drag.ghost.remove();
     row.classList.remove('lifting');
     document.body.classList.remove('dragging');
     document.removeEventListener('touchmove', prevent);
     drag = null; dropped = Date.now();
-    if (keep) onDrop(row, from); else render(true);
+    if (keep) onDrop(row, from, moved); else render(true);   // moved: false when the row was put down where it was picked up
   }
 }
 // Tick a row: it shows as done for a moment (tap again if it was a slip), then slides away for good.
-const ticks = new Map();   // row id -> timer
-function tickRow(row, set, finish) {
-  const id = row.dataset.id + '|' + (row.dataset.day || '');
-  if (ticks.has(id)) { clearTimeout(ticks.get(id)); ticks.delete(id); set(false); row.classList.remove('done'); $('.ck', row).setAttribute('aria-pressed', 'false'); persist(); return; }
+// On the Calendar a tick is also a step for Undo (what makes it), there from the first tap; a slip takes the step away again.
+const ticks = new Map();   // row id -> { timer, finish, step }: the rows still showing as done
+function tickRow(row, set, finish, what) {
+  const id = row.dataset.id + '|' + (row.dataset.day || ''), was = ticks.get(id);
+  if (was) { clearTimeout(was.timer); ticks.delete(id); set(false); row.classList.remove('done'); $('.ck', row).setAttribute('aria-pressed', 'false'); if (was.step) forget(was.step); persist(); return; }
+  const w = what && state.tab === 'cal' ? what() : null;   // read before the tick, while the item is as it was
   set(true); row.classList.add('done'); $('.ck', row).setAttribute('aria-pressed', 'true'); persist(1);
-  ticks.set(id, setTimeout(() => {
+  const step = w ? record(w, w.patch) : null;
+  ticks.set(id, { finish, step, timer: setTimeout(() => {
     ticks.delete(id);
     finish(); persist();
     row.classList.add('bye');
     setTimeout(() => { if (row.isConnected) row.remove(); }, 300);
-  }, 1000));
+  }, 1000) });
+}
+// Finishes every tick still showing, so that Undo starts from what is really saved.
+function settle() {
+  if (!ticks.size) return;
+  for (const t of ticks.values()) { clearTimeout(t.timer); t.finish(); }
+  ticks.clear(); persist();
 }
 // After a drop, read the lists back from the page: which list each row sits in and in what order.
 const readLists = root => $$('[data-list]', root).map(sec => ({ key: sec.dataset.list, ids: $$('.row[data-drag]', sec).map(r => r.dataset.id), rows: $$('.row[data-drag]', sec).map(r => ({ id: r.dataset.id, kind: r.dataset.kind, day: r.dataset.day || '' })) }));
@@ -615,13 +771,14 @@ const VIEWS = {
       </section>`;
     };
     viewEl.innerHTML = `<section class="page cal">
-      <header class="bar"><button type="button" class="icon-btn" id="more" aria-label="Backup and settings">${ICON.more}${meta.unsaved ? '<i class="dot"></i>' : ''}</button><h2>Calendar</h2><button type="button" class="icon-btn" id="add" aria-label="Add an item">${ICON.plus}</button></header>
+      <header class="bar"><span class="grp"><button type="button" class="icon-btn" id="more" aria-label="Backup and settings">${ICON.more}${meta.unsaved ? '<i class="dot"></i>' : ''}</button><button type="button" class="icon-btn" id="undo" aria-label="Undo"${canUndo() ? '' : ' disabled'}>${ICON.undo}</button></span><h2>Calendar</h2><span class="grp"><button type="button" class="icon-btn" id="add" aria-label="Add an item">${ICON.plus}</button></span></header>
       ${overdue.length ? `<section class="day" data-list="overdue"><div class="sec over"><span class="nm">Overdue</span><span class="ct">${overdue.length}</span></div><ul class="rows">${overdue.map(x => rowHTML(x, { kind: 'task', day: x.date, right: fmtDay(x.date) })).join('')}</ul></section>` : ''}
       ${span.map(dayHTML).join('')}
       <button type="button" class="quiet more-btn" id="moreDays">Show 4 more weeks</button>
     </section>`;
     const body = $('.cal');
     $('#more').addEventListener('click', moreSheet);
+    $('#undo').addEventListener('click', undoLast);
     $('#add').addEventListener('click', () => addSheet({ kind: 'task', date: t }));
     $('#moreDays').addEventListener('click', () => { page.weeks += 4; render(true); });
     body.addEventListener('click', e => {
@@ -630,20 +787,24 @@ const VIEWS = {
       const row = e.target.closest('.row'); if (!row) return;
       const { id, kind, day } = row.dataset;
       if (e.target.closest('.ck')) {
-        if (kind === 'task') { const x = taskById(id); if (x) tickRow(row, on => { x.done = on; }, () => { tasks = tasks.filter(t => t.id !== id); }); }
-        else if (kind === 'routine' || kind === 'monthly') { const key = `${id}|${day}`; tickRow(row, on => { if (on) routineDone[key] = true; else delete routineDone[key]; }, () => {}); }
+        if (kind === 'task') { const x = taskById(id); if (x) tickRow(row, on => { x.done = on; }, () => { tasks = tasks.filter(t => t.id !== id); }, () => ({ say: isBack(x.text), focus: { kind, id }, patch: [{ in: 'tasks', del: { ...x }, at: tasks.filter(t => !t.done).indexOf(x) }] })); }
+        else if (kind === 'routine' || kind === 'monthly') {
+          const key = `${id}|${day}`, it = kind === 'routine' ? routineById(id) : monthlyById(id), shown = (row.closest('[data-list]') || { dataset: {} }).dataset.list;
+          tickRow(row, on => { if (on) routineDone[key] = true; else delete routineDone[key]; }, () => {}, () => ({ say: isBack(it ? it.text : ''), focus: { kind, id, day }, day: shown, patch: [{ in: 'routineDone', key, had: false, was: null }] }));
+        }
         return;
       }
       if (e.target.closest('.tx')) {
         if (kind === 'task') editTask(id);
-        else if (kind === 'routine') { if (isDivider(id)) dividerSheet(id, day); else editRoutine(id); }
-        else if (kind === 'monthly') editMonthly(id);
-        else editSpecial(id);
+        else if (kind === 'routine') { if (isDivider(id)) dividerSheet(id, day); else editRoutine(id, day); }
+        else if (kind === 'monthly') editMonthly(id, day);
+        else editSpecial(id, day);
       }
     });
-    enableDrag(body, (row, fromKey) => {   // a dropped row takes the day it landed in; that day, and the one it left, keep their new order
+    enableDrag(body, (row, fromKey, moved) => {   // a dropped row takes the day it landed in; that day, and the one it left, keep their new order
       const toKey = (row.closest('[data-list]') || { dataset: {} }).dataset.list;
-      if (isDivider(row.dataset.id) && toKey !== fromKey) { render(true); return; }   // a divider stays on its own day: nothing changes
+      if (!moved || (isDivider(row.dataset.id) && toKey !== fromKey)) { render(true); return; }   // put down where it was, or a divider off its own day: nothing changes
+      const lifted = row.dataset, it = lifted.kind === 'task' ? taskById(lifted.id) : lifted.kind === 'routine' ? routineById(lifted.id) : monthlyById(lifted.id), wasDate = it && lifted.kind === 'task' ? it.date : null;
       for (const { key: day, rows } of readLists(body)) {
         if (day !== toKey && day !== fromKey) continue;
         rows.forEach(({ id, kind, day: from }, i) => {
@@ -656,7 +817,11 @@ const VIEWS = {
         });
         if (day !== 'overdue') dayInfo(day).order = rows.map(r => r.kind === 'routine' ? `r:${r.id}|${r.day}` : r.kind === 'monthly' ? `m:${r.id}|${r.day}` : `t:${r.id}`);
       }
-      persist(1); render(true);
+      // What Undo will say and show for this move. A weekly or monthly row's move is about the days it went between, and goes when they have passed.
+      const text = it ? it.text : '', task = lifted.kind === 'task', inPlace = `“${nm(text)}” is back where it was.`;
+      const say = task ? (it && it.date !== wasDate ? backOn(text, wasDate) : inPlace) : toKey !== fromKey && validDay(toKey) && validDay(fromKey) ? backOn(text, fromKey) : inPlace;
+      persist(1, { say, focus: { kind: lifted.kind, id: lifted.id, day: task ? '' : lifted.day }, day: task ? null : [fromKey, toKey].filter(validDay).sort().pop() || null });
+      render(true);
     });
   },
 
@@ -809,7 +974,7 @@ function addSheet(o) {
         if (!validDay(date)) { toast('Pick a date.'); return; }
         special.push({ id: 's' + uid(), text: v, cat: c, m: +date.slice(5, 7), d: +date.slice(8, 10), rule: null, market: false, order: special.length + 1 });
       }
-      persist(1); closeSheet(); render(true);
+      persist(1, { say: `“${nm(v)}” is gone again.` }); closeSheet(); render(true);
     });
   });
 }
@@ -833,19 +998,20 @@ function editTask(id) {
       const v = $('[data-k=text]', f).value.trim(); if (!v) return;
       const date = $('[data-k=date]', f).value;
       if (!x.onList && !validDay(date)) { toast('Pick a date.'); return; }
-      const sel = $('[data-k=section]', f);
+      const sel = $('[data-k=section]', f), was = { text: x.text, date: x.date || null };
       Object.assign(x, { text: v, cat: catOf(cat()), date: validDay(date) ? date : null, section: sel ? sel.value || null : x.section });
-      persist(1); closeSheet(); render(true);
+      persist(1, { say: x.text === was.text && x.date !== was.date ? backOn(was.text, was.date) : asItWas(was.text), focus: { kind: 'task', id } }); closeSheet(); render(true);
     });
     const un = $('#undate', el);
-    if (un) un.addEventListener('click', () => { x.date = null; persist(1); closeSheet(); render(true); });
-    arm($('#del', el), 'delete', () => { tasks = tasks.filter(t => t.id !== id); persist(1); closeSheet(); render(true); });
+    if (un) un.addEventListener('click', () => { const was = x.date; x.date = null; persist(1, { say: backOn(x.text, was), focus: { kind: 'task', id } }); closeSheet(); render(true); });
+    arm($('#del', el), 'delete', () => { tasks = tasks.filter(t => t.id !== id); persist(1, { say: isBack(x.text), focus: { kind: 'task', id } }); closeSheet(); render(true); });
   });
 }
 
 const domSelect = value => `<select class="field" data-k="dom" aria-label="Day of the month">${DOMS.map(d => `<option value="${d}"${d === value ? ' selected' : ''}>${ordinal(d)}</option>`).join('')}</select>`;
-function editMonthly(id) {
+function editMonthly(id, day) {   // day: the Calendar day it was opened from, so Undo can show that row again
   const m = monthlyById(id); if (!m) return;
+  const focus = { kind: 'monthly', id, day: day || '' };
   openSheet(`${head('Monthly item')}<form class="form" id="f" autocomplete="off">
       <input class="field" type="text" data-k="text" value="${esc(m.text)}" autocapitalize="sentences" enterkeyhint="done" aria-label="Item">
       ${catSeg(m.cat)}
@@ -857,10 +1023,11 @@ function editMonthly(id) {
     f.addEventListener('submit', e => {
       e.preventDefault();
       const v = $('[data-k=text]', f).value.trim(); if (!v) return;
+      const was = m.text;
       Object.assign(m, { text: v, cat: catOf(cat()), dom: +$('[data-k=dom]', f).value });
-      persist(1); closeSheet(); render(true);
+      persist(1, { say: asItWas(was), focus }); closeSheet(); render(true);
     });
-    arm($('#del', el), 'delete', () => { monthly = monthly.filter(t => t.id !== id); persist(1); closeSheet(); render(true); });
+    arm($('#del', el), 'delete', () => { monthly = monthly.filter(t => t.id !== id); persist(1, { say: `“${nm(m.text)}” is back on the ${ordinal(m.dom)}.`, focus }); closeSheet(); render(true); });
   });
 }
 // A divider on the Weekly tab or the Calendar: rename it, or take it off just this day (from the Calendar), this weekday, or all of them.
@@ -873,22 +1040,24 @@ function dividerSheet(id, day) {
       <button type="submit" class="primary">Save</button>
     </form>
     <div class="actions">${day ? `<button type="button" class="item" id="delDay"><span class="l">Remove from this day only</span><span class="s">${esc(fmtDay(day))} · every other ${DOW[r.dow]} keeps it</span></button>` : ''}<button type="button" class="item danger" id="del"><span class="l">Delete</span><span class="s">From every ${DOW[r.dow]}</span></button>${twins ? `<button type="button" class="item danger" id="delAll"><span class="l">Delete from every day</span><span class="s">This one and the ${plural(twins, 'other', 'others')} like it</span></button>` : ''}</div>`, el => {
-    const f = $('#f', el), dow = wireSeg(el, 'dow');
+    const f = $('#f', el), dow = wireSeg(el, 'dow'), focus = { kind: 'routine', id, day: day || '' };
     f.addEventListener('submit', e => {
       e.preventDefault();
       const v = $('[data-k=text]', f).value.trim(); if (!v) return;
+      const was = r.text;
       Object.assign(r, { text: v, dow: +dow() });
-      persist(1); closeSheet(); render(true);
+      persist(1, { say: asItWas(was), focus }); closeSheet(); render(true);
     });
     const one = $('#delDay', el);   // the same note a ticked-off weekly item leaves: gone from that day, nowhere else
-    if (one) one.addEventListener('click', () => { routineDone[`${id}|${day}`] = true; persist(1); closeSheet(); render(true); });
-    arm($('#del', el), 'delete', () => { routine = routine.filter(t => t.id !== id); persist(1); closeSheet(); render(true); });
+    if (one) one.addEventListener('click', () => { routineDone[`${id}|${day}`] = true; persist(1, { say: backOn(r.text, day), focus, day }); closeSheet(); render(true); });
+    arm($('#del', el), 'delete', () => { routine = routine.filter(t => t.id !== id); persist(1, { say: `“${nm(r.text)}” is back on ${DOW[r.dow]}s.`, focus }); closeSheet(); render(true); });
     const all = $('#delAll', el);
-    if (all) arm(all, 'delete them all', () => { const text = r.text; routine = routine.filter(t => !(t.divider && t.text === text)); persist(1); closeSheet(); render(true); });
+    if (all) arm(all, 'delete them all', () => { const text = r.text; routine = routine.filter(t => !(t.divider && t.text === text)); persist(1, { say: `The “${nm(text)}” dividers are back.`, focus }); closeSheet(); render(true); });
   });
 }
-function editRoutine(id) {
+function editRoutine(id, day) {
   const r = routineById(id); if (!r) return;
+  const focus = { kind: 'routine', id, day: day || '' };
   openSheet(`${head('Weekly item')}<form class="form" id="f" autocomplete="off">
       <input class="field" type="text" data-k="text" value="${esc(r.text)}" autocapitalize="sentences" enterkeyhint="done" aria-label="Item">
       ${catSeg(r.cat)}
@@ -900,15 +1069,17 @@ function editRoutine(id) {
     f.addEventListener('submit', e => {
       e.preventDefault();
       const v = $('[data-k=text]', f).value.trim(); if (!v) return;
+      const was = r.text;
       Object.assign(r, { text: v, cat: catOf(cat()), dow: +dow() });
-      persist(1); closeSheet(); render(true);
+      persist(1, { say: asItWas(was), focus }); closeSheet(); render(true);
     });
-    arm($('#del', el), 'delete', () => { routine = routine.filter(t => t.id !== id); persist(1); closeSheet(); render(true); });
+    arm($('#del', el), 'delete', () => { routine = routine.filter(t => t.id !== id); persist(1, { say: `“${nm(r.text)}” is back on ${DOW[r.dow]}s.`, focus }); closeSheet(); render(true); });
   });
 }
 
-function editSpecial(id) {
+function editSpecial(id, day) {
   const s = specialById(id); if (!s) return;
+  const focus = { kind: 'special', id, day: day || '' };
   const fixed = !s.rule;
   const y = today().slice(0, 4);
   openSheet(`${head('Yearly date')}<form class="form" id="f" autocomplete="off">
@@ -924,10 +1095,11 @@ function editSpecial(id) {
       const v = $('[data-k=text]', f).value.trim(); if (!v) return;
       const date = fixed ? $('[data-k=date]', f).value : null;
       if (fixed && !validDay(date)) { toast('Pick a date.'); return; }
+      const was = s.text;
       Object.assign(s, { text: v, cat: catOf(cat()) }, fixed ? { m: +date.slice(5, 7), d: +date.slice(8, 10) } : {});
-      persist(1); closeSheet(); render(true);
+      persist(1, { say: asItWas(was), focus }); closeSheet(); render(true);
     });
-    arm($('#del', el), 'delete', () => { special = special.filter(t => t.id !== id); persist(1); closeSheet(); render(true); });
+    arm($('#del', el), 'delete', () => { special = special.filter(t => t.id !== id); persist(1, { say: isBack(s.text), focus }); closeSheet(); render(true); });
   });
 }
 
@@ -968,6 +1140,8 @@ async function restore(file) {
     <button type="button" class="item" data-close><span class="l">Keep what I have</span></button>`, el => {
     arm($('#go', el), 'replace', () => {
       tasks = arr(d.tasks); routine = arr(d.routine); monthly = arr(d.monthly); sections = arr(d.sections); special = arr(d.special); routineDone = d.routineDone && typeof d.routineDone === 'object' ? d.routineDone : {}; days = d.days && typeof d.days === 'object' ? d.days : {};
+      for (const t of ticks.values()) clearTimeout(t.timer);
+      ticks.clear(); undo = []; saveUndo();   // the steps Undo kept were about what was here before
       persist(); closeSheet(); render(); toast('Restored.');
     });
   });
@@ -980,7 +1154,7 @@ function moreSheet() {
   openSheet(`${head(APP)}
     <button type="button" class="item" id="backup"><span class="l">Back up</span><span class="s">${esc(status)}. Saves one file to OneDrive.</span></button>
     <label class="item" for="pick"><span class="l">Restore from a backup</span><span class="s">Pick ${BACKUP_NAME} from OneDrive</span></label>
-    <p class="about">Everything in ${APP} stays on this phone. Blue is personal, green is work. Weekly and monthly items show on the Calendar in grey italics; tick one and it goes for that day only. Drag anything by the lines at its end, or hold it anywhere; the drive dividers move too.</p>`, el => {
+    <p class="about">Everything in ${APP} stays on this phone. Blue is personal, green is work. Weekly and monthly items show on the Calendar in grey italics; tick one and it goes for that day only. Drag anything by the lines at its end, or hold it anywhere; the drive dividers move too. The arrow at the top of the Calendar takes back the last thing you did there; tap it again to go back further.</p>`, el => {
     $('#backup', el).addEventListener('click', backup);
   });
 }
