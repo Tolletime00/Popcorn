@@ -2,9 +2,13 @@
 
 Success points per play, compared with the league average for the situation, adjusted for the
 opponent a few times over, then offense, defense and the pass/rush splits as percentages.
-It is our own calculation, not FTN's DVOA: their exact curves and tables are not public, but on
-the 2024 and 2025 seasons this lands within about three points of their published numbers for
-the typical team (correlation 0.97 for offense, 0.92-0.95 for defense). Standard library only.
+It is our own calculation, not FTN's DVOA: their exact curves and tables are not public, but run
+on the whole of the 2024 and 2025 seasons this lands within about three points of their published
+numbers for the typical team (correlation 0.97 for offense, 0.92-0.95 for defense).
+
+Given `last`, only each team's most recent `last` games count: its own plays in those games, its
+opponents rated on their own most recent games, and the league averages taken over those same
+games, so nothing older reaches the numbers. Standard library only.
 """
 from collections import defaultdict
 
@@ -101,11 +105,33 @@ def _zone(yl):
     return 0 if yl >= 90 else 1 if yl >= 70 else 2 if yl >= 50 else 3 if yl >= 30 else 4 if yl >= 20 else 5 if yl >= 10 else 6
 
 
-def compute(plays, teams, iterations=12, damping=0.6):
-    """plays: the list from play_from_row. Returns {team: {off, def, offPass, offRush, defPass, defRush, total}} in percent."""
+def windows(plays, teams, last=None):
+    """{team: the weeks whose games count for it}: every week it has played, or only its most recent `last` of them.
+
+    A team plays once a week, so a week names one of its games. A bye is simply a week it is not in.
+    """
+    seen = {t: set() for t in teams}
+    for p in plays:
+        if p['pos'] in seen: seen[p['pos']].add(p['week'])
+        if p['def'] in seen: seen[p['def']].add(p['week'])
+    return {t: set(sorted(w)[-last:] if last else w) for t, w in seen.items()}
+
+
+def compute(plays, teams, iterations=12, damping=0.6, last=None):
+    """plays: the list from play_from_row. Returns {team: {off, def, offPass, offRush, defPass, defRush, total}} in percent.
+
+    last: count only each team's most recent `last` games (None: all of them).
+    """
     plays = [p for p in plays if p['pos'] in teams and p['def'] in teams]
     if not plays:
         return {}
+    through = max(p['week'] for p in plays)
+    # A play counts for the offense if the game is one of that team's counted games, and for the defense likewise.
+    # The two can differ: byes fall in different weeks, so a game can be inside one team's window and just outside the other's.
+    win = windows(plays, teams, last)
+    for p in plays:
+        p['for_o'] = p['week'] in win[p['pos']]; p['for_d'] = p['week'] in win[p['def']]
+    plays = [p for p in plays if p['for_o'] or p['for_d']]
     # how often each kind of fumble is lost, from the data itself
     fr = defaultdict(lambda: [0, 0])
     for p in plays:
@@ -113,7 +139,6 @@ def compute(plays, teams, iterations=12, damping=0.6):
             cat = 'aborted' if p['aborted'] else 'sack' if p['sack'] else ('pass' if p['kind'] == 'pass' else 'rush')
             fr[cat][0] += p['lost']; fr[cat][1] += 1
     fumble_rate = {k: v[0] / v[1] for k, v in fr.items() if v[1]}
-    through = max(p['week'] for p in plays)
     for p in plays:
         p['pts'] = success_points(p, fumble_rate)
         p['w'] = GARBAGE_WEIGHT if ((p['qtr'] >= 4 and p['diff'] > 21) or (p['qtr'] >= 3 and p['diff'] > 28)) else 1.0
@@ -129,15 +154,19 @@ def compute(plays, teams, iterations=12, damping=0.6):
         p['base'] = (s + SHRINK_K * prior_m) / (n + SHRINK_K)
     kinds = ('pass', 'rush', 'other', 'all')
     off = {t: {k: 0.0 for k in kinds} for t in teams}; de = {t: {k: 0.0 for k in kinds} for t in teams}
-    phase = min(1.0, through / FULL_ADJUST_WEEK)
+    # Opponent adjustments get the strength the sample behind them earns: a tenth per week of games, full at ten.
+    # With a window, the opponents' ratings never rest on more than `last` games.
+    phase = min(1.0, (min(through, last) if last else through) / FULL_ADJUST_WEEK)
     for it in range(iterations):
         num_o = defaultdict(float); den_o = defaultdict(float); num_d = defaultdict(float); den_d = defaultdict(float)
         for p in plays:
             k = p['kind'] if p['kind'] != 'other' else 'all'
             exp_o = p['base'] * (1 + phase * de[p['def']][k]); exp_d = p['base'] * (1 + phase * off[p['pos']][k])
             for key in (p['kind'], 'all'):
-                num_o[(p['pos'], key)] += (p['pts'] - exp_o) * p['w']; den_o[(p['pos'], key)] += p['base'] * p['w']
-                num_d[(p['def'], key)] += (p['pts'] - exp_d) * p['w']; den_d[(p['def'], key)] += p['base'] * p['w']
+                if p['for_o']:
+                    num_o[(p['pos'], key)] += (p['pts'] - exp_o) * p['w']; den_o[(p['pos'], key)] += p['base'] * p['w']
+                if p['for_d']:
+                    num_d[(p['def'], key)] += (p['pts'] - exp_d) * p['w']; den_d[(p['def'], key)] += p['base'] * p['w']
         new_o = {t: {k: (num_o[(t, k)] / den_o[(t, k)] if den_o[(t, k)] else 0.0) for k in kinds} for t in teams}
         new_d = {t: {k: (num_d[(t, k)] / den_d[(t, k)] if den_d[(t, k)] else 0.0) for k in kinds} for t in teams}
         # centre the league at 0% on the overall numbers; the splits keep their natural offsets

@@ -19,7 +19,7 @@
 <!--
   Football: NFL bets, power rankings and matchups.
   One file on purpose: the styles and the script are below, and the typeface is embedded at the very end.
-  Scores, spreads and EPA come from data/data.json, which a scheduled job in this repository rebuilds every half hour.
+  Scores, spreads and the DVOA-style ratings come from data/data.json, which a scheduled job in this repository rebuilds every few hours.
   Bets and power ratings are stored on the phone. Nothing is sent anywhere.
 -->
 <style>
@@ -172,7 +172,7 @@ body.dragging .tier.spare{display:block}
 .row .ab{font-size:17px;font-weight:500;letter-spacing:.04em;color:var(--ink)}
 .row .rc{font-size:12px;color:var(--ink-2)}
 .row .lab{text-align:left;font-size:10px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-3)}
-.row .tx .v{font-size:18px;font-weight:500}   /* the team's rank of the 32 by EPA per play */
+.row .tx .v{font-size:18px;font-weight:500}   /* the team's rank of the 32 by its DVOA-style rating */
 .row .tx b.v{font-size:20px;font-weight:600;color:var(--ink)}
 .row .hd{width:26px;height:44px;display:grid;place-items:center;color:var(--ink-3);touch-action:none;cursor:grab}
 @media (max-width:380px){ .row .nm{display:grid;gap:0} }   /* a narrow phone: the record goes under the name */
@@ -181,17 +181,21 @@ body.dragging .tier.spare{display:block}
 .ghost .row{background:transparent}
 .rk .hint{padding:2px 20px 0;font-size:13px;color:var(--ink-3)}
 .fine{padding:2px 20px 6px;font-size:12px;line-height:1.35;color:var(--ink-3)}
-.team .epa.dv b small,.team .epa.dv span small{display:block;font-size:10px;font-weight:400;color:var(--ink-3);letter-spacing:.02em}
-.team .epa .h.wide{grid-column:2 / 5;text-align:left;font-size:11px;letter-spacing:.04em;color:var(--ink-2);padding-top:6px}
 
 /* ---------- one team: the game log */
 .team .hero{display:flex;align-items:center;gap:14px;padding:4px 20px 12px}
 .team .hero h1{font-size:26px;font-weight:500;letter-spacing:.04em;line-height:1.1}
 .team .hero .rc{font-size:15px;color:var(--ink-2)}
-.team .epa{display:grid;grid-template-columns:54px repeat(3,1fr);column-gap:6px;row-gap:2px;padding:0 20px 14px;font-size:15px;text-align:right}
-.team .epa .lab{text-align:left;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-3);align-self:baseline}
-.team .epa .h{font-size:10px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-3)}
-.team .epa b{font-weight:600}
+/* the team's ratings: offense and defense, in total and by pass and rush, each with its rank of the 32 */
+.team .rate{display:grid;grid-template-columns:54px repeat(3,1fr);column-gap:6px;row-gap:2px;padding:0 20px 14px;font-size:15px;text-align:right}
+.team .rate .what{grid-column:1 / -1;text-align:left;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-2);padding-bottom:4px}   /* what the numbers are and the games they count */
+.team .rate .lab{text-align:left;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-3);align-self:baseline}
+.team .rate .h{font-size:10px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-3)}
+.team .rate b{font-weight:600}
+.team .rate small{display:block;font-size:10px;font-weight:400;color:var(--ink-3);letter-spacing:.02em}
+/* in the game log: where the games the ratings count begin */
+.log .mark{display:flex;align-items:center;gap:10px;margin:10px 2px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-3)}
+.log .mark::before,.log .mark::after{content:"";flex:1;height:1px;background:var(--line)}
 .log{padding:0 20px 24px}
 .game{display:grid;grid-template-columns:40px 28px minmax(0,1fr) auto;align-items:center;column-gap:10px;padding:8px 12px;margin:0 0 6px;border-radius:12px;background:var(--fill)}
 .game .wk{font-size:12px;color:var(--ink-3)}
@@ -323,7 +327,6 @@ const arr = v => Array.isArray(v) ? v : [];
 const sign = (n, d = 1) => n == null ? '–' : (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n).toFixed(d).replace(/\.0$/, '');
 const spreadText = n => n == null ? '–' : n === 0 ? 'PK' : sign(n, 1);
 const oddsText = n => n == null ? '–' : (n > 0 ? '+' : '−') + Math.abs(n);
-const epaText = v => v == null ? '–' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(2).replace(/^0/, '');
 const pct = (v, d = 0) => { if (v == null) return '–'; const a = Math.abs(v).toFixed(d); return (parseFloat(a) === 0 ? '' : v > 0 ? '+' : '−') + a + '%'; };
 const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 const DVOA_NOTE = 'DVOA-style is our own calculation from the play-by-play, built the way FTN describes DVOA; it is not FTN’s DVOA. Offense: higher is better. Defense: lower is better.';
@@ -360,26 +363,25 @@ function persist(changes = 0) {
   if (changes) { meta.unsaved = (meta.unsaved || 0) + changes; LS.set(K.meta, meta); }
 }
 const games = () => data ? data.games : [];
-const epaOf = t => (data && data.epa && data.epa[t]) || null;
 const dvoaOf = t => (data && data.dvoa && data.dvoa[t]) || null;
+// What the ratings count: each team's last so-many games when the data file says so, the whole season in a copy of it from before that.
+const lastGames = () => (data && Number.isInteger(data.dvoaGames) && data.dvoaGames > 0 ? data.dvoaGames : 0);
+const spanText = () => lastGames() ? `last ${lastGames()} games` : 'season so far';
+// the weeks whose games a team's ratings count, oldest first; none when the data file doesn't say
+const weeksOf = t => (data && data.dvoaWeeks && Array.isArray(data.dvoaWeeks[t]) ? data.dvoaWeeks[t] : []);
 // where a team's DVOA-style number sits among the 32: offense and total high is good, defense low is good
 const dvoaRank = (t, key) => { if (!data || !data.dvoa || !data.dvoa[t]) return null; const low = key.startsWith('def'); const vals = Object.values(data.dvoa).map(d => d[key]).filter(v => v != null).sort((a, b) => low ? a - b : b - a); return vals.indexOf(data.dvoa[t][key]) + 1; };
-const statIs = () => 'epa';   // the rankings and matchups show EPA per play only
-// The six stats as ranks of the 32, by whichever the switch shows: offense high-is-good, defense low-is-good, 1 = best.
+// The six ratings (offense and defense: total, pass, rush) as ranks of the 32: offense high-is-good, defense low-is-good, 1 = best. Teams level on a rating share the rank.
 const STAT_KEYS = { off: ['off', 'offPass', 'offRush'], def: ['def', 'defPass', 'defRush'] };
-const statValue = (t, side, k, stat = statIs()) => { if (stat === 'dvoa') { const d = dvoaOf(t); return d ? d[STAT_KEYS[side][k]] : null; } const e = epaOf(t); return e && e[side] ? e[side][k] : null; };
-function rankTable(stat = statIs()) {   // ranks of the 32 by one stat: the switch's unless one is named
+const statValue = (t, side, k) => { const d = dvoaOf(t), v = d ? d[STAT_KEYS[side][k]] : null; return typeof v === 'number' ? v : null; };
+function rankTable() {
   const L = {};
-  for (const side of ['off', 'def']) for (let k = 0; k < 3; k++) L[side + k] = ABBRS.map(t => statValue(t, side, k, stat)).filter(v => v != null).sort((a, b) => side === 'off' ? b - a : a - b);
-  // the team as a whole: the average of its offense and defense, the defense turned round so that lower (better) counts for it
-  const net = t => { const o = statValue(t, 'off', 0, stat), d = statValue(t, 'def', 0, stat); return o == null || d == null ? null : (o - d) / 2; };
-  L.all = ABBRS.map(net).filter(v => v != null).sort((a, b) => b - a);
+  for (const side of ['off', 'def']) for (let k = 0; k < 3; k++) L[side + k] = ABBRS.map(t => statValue(t, side, k)).filter(v => v != null).sort((a, b) => side === 'off' ? b - a : a - b);
   const n = Math.max(2, ...Object.values(L).map(x => x.length));
-  const rankOf = (t, side, k) => { const v = statValue(t, side, k, stat); return v == null ? null : L[side + k].indexOf(v) + 1; };
-  const rankAll = t => { const v = net(t); return v == null ? null : L.all.indexOf(v) + 1; };
+  const rankOf = (t, side, k) => { const v = statValue(t, side, k); return v == null ? null : L[side + k].indexOf(v) + 1; };
   // green for the best, red for the worst, the plain text colour in the middle
   const style = r => { if (r == null) return ''; const pos = (r - 1) / (n - 1), p = Math.round(Math.abs(pos - .5) * 200); return ` style="color:color-mix(in srgb, var(--${pos < .5 ? 'win' : 'loss'}) ${p}%, var(--ink-2))"`; };
-  return { rankOf, rankAll, style, n };
+  return { rankOf, style, n };
 }
 // Who is better rested for a game, and why: from the days of rest in the schedule and each team's previous game.
 function restNote(g) {
@@ -435,7 +437,7 @@ function tidyRanks() {
   for (const r of ranks) r.rating = Math.max(RATING_MIN, Math.min(RATING_MAX, Math.round(r.rating || 0)));
   const missing = ABBRS.filter(t => !ranks.some(r => r.team === t));
   if (missing.length) {
-    const net = t => { const e = epaOf(t); return e && e.off[0] != null && e.def[0] != null ? e.off[0] - e.def[0] : 0; };
+    const net = t => { const d = dvoaOf(t); return d && typeof d.total === 'number' ? d.total : 0; };
     missing.sort((a, b) => net(b) - net(a));
     const at = ranks.findIndex(r => r.rating < 0);
     ranks.splice(at < 0 ? ranks.length : at, 0, ...missing.map(team => ({ team, rating: 0 })));
@@ -461,7 +463,7 @@ function season() {
   return { pl: Math.round(pl * 100) / 100, w, l, p, text: p ? `${w}-${l}-${p}` : `${w}-${l}` };
 }
 
-/* ================================================================== data: the scores, spreads and EPA */
+/* ================================================================== data: the scores, spreads and ratings */
 let fetching = false;
 async function refreshData(manual) {
   if (fetching) return;
@@ -475,7 +477,7 @@ async function refreshData(manual) {
     const changed = !data || d.updated !== data.updated;
     data = d; LS.set(K.data, data);
     meta.fetched = new Date().toISOString(); LS.set(K.meta, meta);
-    if (!meta.ranked) ranks = [];   // nothing ranked yet: the first order comes from EPA
+    if (!meta.ranked) ranks = [];   // nothing ranked yet: the first order comes from the ratings
     tidyRanks(); persist();
     render(true);
     if (manual) toast(changed ? 'Updated.' : 'Already up to date.');
@@ -706,8 +708,8 @@ const VIEWS = {
     const hi = Math.max(...used), lo = Math.min(...used);
     const tiers = [];
     for (let v = RATING_MAX; v >= RATING_MIN; v--) tiers.push({ v, spare: v > hi || v < lo, teams: ranks.filter(r => r.rating === v).map(r => r.team) });
-    const E = rankTable('epa');
-    // each number: the team's rank of the 32 by EPA per play, coloured by that rank
+    const E = rankTable();
+    // each number: the team's rank of the 32 by its DVOA-style rating, coloured by that rank
     const cell = (t, side, k, bold) => { const r = E.rankOf(t, side, k); return `<${bold ? 'b' : 'span'} class="v"${E.style(r)}>${r ?? '–'}</${bold ? 'b' : 'span'}>`; };
     const rowHTML = t => `<li class="row" data-id="${t}" data-drag>
       ${logo(t)}
@@ -719,8 +721,8 @@ const VIEWS = {
       <header class="bar"><button type="button" class="icon-btn" id="more" aria-label="Backup and settings">${ICON.more}</button><h2>Power Rankings</h2><button type="button" class="icon-btn" id="refresh" aria-label="Refresh">${ICON.refresh}</button></header>
       <div class="status"><span>${esc(stamp())}${data && data.throughWeek ? ` · wk ${data.throughWeek}` : ''}</span></div>
       <p class="hint">Points better or worse than an average team. Drag a team by the lines, or hold it.</p>
-      <p class="fine">Where each team ranks of the 32 by EPA per play: offense and defense, in total and by pass and rush. 1 is best (green), 32 is worst (red).</p>
-      <div class="stick"><div class="status"><span>Ranks of 32 by EPA per play</span></div>
+      <p class="fine">Where each team ranks of the 32 by its DVOA-style rating over ${lastGames() ? `its last ${lastGames()} games` : 'the season so far'}: offense and defense, in total and by pass and rush. 1 is best (green), 32 is worst (red).</p>
+      <div class="stick"><div class="status"><span>Ranks of 32 by DVOA · ${esc(spanText())}</span></div>
       <div class="cols num"><span class="lb">Team</span><span>Total</span><span>Pass</span><span>Rush</span></div></div>
       ${tiers.map(t => `<section class="tier${t.spare ? ' spare' : ''}" data-list="${t.v}">
         <div class="sec"><span class="nm num ${t.v > 0 ? 'up' : t.v < 0 ? 'dn' : ''}">${sign(t.v, 0)}</span>${t.teams.length ? `<span class="ct">${t.teams.length}</span>` : ''}</div>
@@ -740,11 +742,16 @@ const VIEWS = {
 
   /* ---------------- one team: every game of the season */
   team(page) {
-    const t = page.team, e = epaOf(t) || { off: [], def: [] }, rec = record(t);
+    const t = page.team, rec = record(t), d = dvoaOf(t);
     const byWeek = new Map(games().filter(g => g.away === t || g.home === t).map(g => [g.week, g]));
+    // where the games the ratings count begin: marked in the log once there are finished games before them
+    const counted = weeksOf(t), from = lastGames() && counted.length ? Math.min(...counted) : 0, to = from ? Math.max(...counted) : 0;
+    const marked = from && [...byWeek.values()].some(g => g.week < from && g.status === 'post');
+    const span = spanText() + (from ? ` · Wk ${from}${to > from ? '–' + to : ''}` : '');   // "last 8 games · Wk 7–14": a game just finished joins once its plays are in the data
     const lines = [];
     for (let w = 1; w <= 18; w++) {
       const g = byWeek.get(w);
+      if (marked && w === from) lines.push(`<p class="mark"><span>${esc(spanText())}</span></p>`);
       if (!g) { lines.push(`<div class="game bye" data-week="${w}"><span class="wk">Wk ${w}</span><span></span><span class="vs">Bye</span><span></span></div>`); continue; }
       const home = g.home === t, opp = home ? g.away : g.home;
       const mine = home ? g.homeScore : g.awayScore, theirs = home ? g.awayScore : g.homeScore;
@@ -760,10 +767,8 @@ const VIEWS = {
     viewEl.innerHTML = `<section class="page team">
       <header class="bar"><button type="button" class="icon-btn" id="back" aria-label="Back">${ICON.back}</button><h2>${esc(TEAMS[t] || t)}</h2><span></span></header>
       <div class="hero">${logo(t, 'lg')}<div><h1>${t}</h1><p class="rc num">${rec.text} · rated ${sign(ratingOf(t), 0)}</p></div></div>
-      <div class="epa num"><span></span><span class="h">EPA/play</span><span class="h">Dropback</span><span class="h">Rush</span>
-        <span class="lab">Offense</span><b>${epaText(e.off[0])}</b><span>${epaText(e.off[1])}</span><span>${epaText(e.off[2])}</span>
-        <span class="lab">Defense</span><b>${epaText(e.def[0])}</b><span>${epaText(e.def[1])}</span><span>${epaText(e.def[2])}</span></div>
-      ${dvoaOf(t) ? (() => { const d = dvoaOf(t); const cell = (k, bold) => `<${bold ? 'b' : 'span'}>${pct(d[k], 1)}<small>${ordinal(dvoaRank(t, k))} of 32</small></${bold ? 'b' : 'span'}>`; return `<div class="epa num dv"><span></span><span class="h">DVOA-style</span><span class="h">Pass</span><span class="h">Rush</span>
+      ${d ? (() => { const cell = (k, bold) => `<${bold ? 'b' : 'span'}>${pct(d[k], 1)}<small>${ordinal(dvoaRank(t, k))} of 32</small></${bold ? 'b' : 'span'}>`; return `<div class="rate num"><span class="what">DVOA-style · ${esc(span)}</span>
+        <span></span><span class="h">Total</span><span class="h">Pass</span><span class="h">Rush</span>
         <span class="lab">Offense</span>${cell('off', true)}${cell('offPass')}${cell('offRush')}
         <span class="lab">Defense</span>${cell('def', true)}${cell('defPass')}${cell('defRush')}</div>
       <p class="fine">${DVOA_NOTE}</p>`; })() : ''}
@@ -776,7 +781,7 @@ const VIEWS = {
   mu(page) {
     const week = page.week || upcomingWeek();
     const list = games().filter(g => g.week === week).sort((a, b) => a.kickoff.localeCompare(b.kickoff) || a.away.localeCompare(b.away));
-    const R = rankTable('epa');
+    const R = rankTable();
     // each chip: the offense's rank of the 32 against the rank of the defense it faces; the tint is the gap between them
     // green when the offense outranks the defense it faces, red when the defense outranks it, plain ink for an even match (16 v 16), stronger toward the extremes
     const edgeStyle = e => e ? ` style="background:color-mix(in srgb, var(--${e > 0 ? 'edge-g' : 'edge-r'}) ${Math.min(100, Math.round(100 * Math.sqrt(Math.abs(e) / 31)))}%, transparent)"` : '';   // a tinted block behind the pair; square-root ramp, so 8 apart is already half way to full colour
@@ -801,7 +806,7 @@ const VIEWS = {
     viewEl.innerHTML = `<section class="page mu">
       <div class="wkbar"><button type="button" class="icon-btn" id="prev" aria-label="Previous week" ${week <= 1 ? 'disabled' : ''}>${ICON.back}</button><h2>Week ${week}</h2><button type="button" class="icon-btn" id="next" aria-label="Next week" ${week >= 18 ? 'disabled' : ''}>${ICON.fwd}</button></div>
       <div class="status"><span>${esc(stamp())}</span><button type="button" class="refresh" aria-label="Refresh">${ICON.refresh}Refresh</button></div>
-      <div class="stick"><div class="status"><span>EPA ranks of 32: offense vs the defense it faces</span></div>
+      <div class="stick"><div class="status"><span>DVOA ranks, ${esc(spanText())}: offense vs the defense it faces</span></div>
       <div class="mcols"><span></span><span>Team</span><span>Pwr</span><span>Spread</span><span>Yours</span><span>Offense</span><span>Pass</span><span>Rush</span></div></div>
       ${body || `<p class="note">${data ? 'No games that week.' : 'No data yet. Tap Refresh when you have a connection.'}</p>`}
       <div style="height:24px"></div>
@@ -896,8 +901,8 @@ function moreSheet() {
     <button type="button" class="item" id="backup"><span class="l">Back up</span><span class="s">${esc(status)}. Bets and rankings, one file for OneDrive.</span></button>
     <label class="item" for="pick"><span class="l">Restore from a backup</span><span class="s">Pick ${BACKUP_NAME} from OneDrive</span></label>
     <button type="button" class="item" id="reset"><span class="l">Reset the power rankings</span><span class="s">Every team back to 0</span></button>
-    <p class="about">Scores, spreads and EPA are rebuilt every half hour from nflverse play-by-play data (the data behind rbsdm.com) and ESPN’s scoreboard. ${esc(stamp())}. Bets and rankings stay on this phone.</p>
-    <p class="about" style="border-top:0;padding-top:4px">${DVOA_NOTE} On the 2024 and 2025 seasons it landed within about three points of FTN’s published numbers for the typical team.</p>`, el => {
+    <p class="about">Scores, spreads and ratings are rebuilt every few hours from nflverse play-by-play data and ESPN’s scoreboard. ${esc(stamp())}. Bets and rankings stay on this phone.</p>
+    <p class="about" style="border-top:0;padding-top:4px">${DVOA_NOTE}${lastGames() ? ` It counts only each team’s last ${lastGames()} games.` : ''} Run on the whole of the 2024 and 2025 seasons, the method landed within about three points of FTN’s published numbers for the typical team.</p>`, el => {
     $('#backup', el).addEventListener('click', backup);
     arm($('#reset', el), 'reset', () => { ranks = []; meta.ranked = false; tidyRanks(); persist(1); closeSheet(); render(true); });
   });

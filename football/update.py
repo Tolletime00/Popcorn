@@ -2,11 +2,12 @@
 """Builds football/data/data.json for the Football app.
 
 Schedule, lines and scores come from nflverse (games.csv), with ESPN's scoreboard laid over it for
-live scores, final status and the latest spreads. EPA per play comes straight from the nflverse
-play-by-play data, the same data rbsdm.com is built on: offense and defense, all plays, dropbacks
-and rushes, regular season only. The same play-by-play feeds a DVOA-style rating (dvoa_calc.py):
-our own calculation built the way FTN describes DVOA, not FTN's numbers. Team logos are fetched
-once from ESPN.
+live scores, final status and the latest spreads. The nflverse play-by-play feeds the ratings the
+app shows: a DVOA-style rating (dvoa_calc.py), our own calculation built the way FTN describes
+DVOA, not FTN's numbers, counting only each team's last LAST_GAMES games of the regular season.
+EPA per play for the whole season (the numbers rbsdm.com shows) is still written to the file, though
+the app no longer shows it: a copy of the app left open from before the switch keeps its numbers,
+and going back to EPA would need nothing rebuilt. Team logos are fetched once from ESPN.
 
 Runs on GitHub Actions on a schedule; writes only when something changed. Standard library only.
 """
@@ -20,6 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, 'data', 'data.json')
 LOGOS = os.path.join(HERE, 'logos')
 SEASON = int(os.environ.get('SEASON') or (datetime.now(timezone.utc).year if datetime.now(timezone.utc).month >= 3 else datetime.now(timezone.utc).year - 1))
+LAST_GAMES = 8   # the DVOA-style ratings count each team's most recent games only: this many
 GAMES_URL = 'https://github.com/nflverse/nflverse-data/releases/download/schedules/games.csv'
 PBP_URL = f'https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_{SEASON}.csv.gz'
 ESPN_URL = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?week={week}&seasontype=2&dates={season}'
@@ -141,8 +143,8 @@ def espn_overlay(games):
     return hits
 
 
-def epa():
-    """EPA per play for every team, offense and defense, from the play-by-play; the DVOA-style plays too."""
+def ratings():
+    """From the play-by-play: the DVOA-style ratings over each team's last LAST_GAMES games, the weeks those games were in, and EPA per play for the season."""
     raw = gzip.decompress(fetch(PBP_URL, timeout=300)).decode('utf-8')
     acc = {t: {'off': [[0.0, 0], [0.0, 0], [0.0, 0]], 'def': [[0.0, 0], [0.0, 0], [0.0, 0]]} for t in TEAMS}
     through = 0
@@ -172,7 +174,9 @@ def epa():
     for t, s in acc.items():
         out[t] = {side: [round(x[0] / x[1], 3) if x[1] else None for x in s[side]] for side in ('off', 'def')}
         out[t]['plays'] = s['off'][0][1]
-    return out, through, dvoa_calc.compute(plays, TEAMS)
+    through = max([through] + [p['week'] for p in plays])
+    weeks = {t: sorted(w) for t, w in dvoa_calc.windows(plays, TEAMS, LAST_GAMES).items()}
+    return out, through, dvoa_calc.compute(plays, TEAMS, last=LAST_GAMES), weeks
 
 
 def logos():
@@ -192,15 +196,17 @@ def main():
     games = schedule()
     print(f'{len(games)} games for {SEASON}')
     print(f'espn matched {espn_overlay(games)} games')
-    teams, through, dvoa = epa()
-    print(f'epa and dvoa-style through week {through}')
+    teams, through, dvoa, weeks = ratings()
+    print(f'ratings through week {through}: dvoa-style over the last {LAST_GAMES} games, epa over the season')
     logos()
     body = {
         'app': 'Football', 'season': SEASON, 'throughWeek': through,
         'games': sorted(games.values(), key=lambda g: (g['week'], g['kickoff'], g['away'])),
-        'epa': teams,
-        'dvoa': dvoa,
-        'dvoaNote': "DVOA-style: our own calculation from nflverse play-by-play, built the way FTN describes DVOA. Not FTN's numbers.",
+        'epa': teams,           # the whole season; not shown by the app any more
+        'dvoa': dvoa,           # each team's last LAST_GAMES games
+        'dvoaGames': LAST_GAMES,
+        'dvoaWeeks': weeks,     # the weeks those games were in, team by team
+        'dvoaNote': f"DVOA-style: our own calculation from nflverse play-by-play, built the way FTN describes DVOA, over each team's last {LAST_GAMES} games. Not FTN's numbers.",
     }
     old = None
     if os.path.exists(DATA):
