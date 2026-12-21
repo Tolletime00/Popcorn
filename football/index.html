@@ -153,10 +153,10 @@ select.field{font-weight:500;letter-spacing:.04em}
 /* ---------- Power Rankings */
 .stick{position:sticky;top:0;z-index:3;background:var(--bg)}
 .stick .status{padding-top:6px}
-.cols{display:grid;grid-template-columns:minmax(0,1fr) 24px repeat(3,44px);column-gap:6px;padding:4px 33px 6px 45px;background:var(--bg);font-size:10px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-3);text-align:right}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 44px 24px repeat(3,44px);column-gap:6px;padding:4px 33px 6px 45px;background:var(--bg);font-size:10px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-3);text-align:right}
 .cols span{overflow:hidden;white-space:nowrap}
 .cols span:first-child{text-align:left}
-.cols .lb{grid-column:span 2}
+.cols .ov{grid-column:span 2;text-align:left;padding-left:2px}   /* over the overall rank and the Off/Def labels beside it */
 .tier .sec{padding-top:14px}
 .tier .sec .nm{font-size:16px;font-weight:500;padding:1px 10px;border-radius:12px;background:var(--fill)}
 .tier .sec .nm.up{background:var(--g1)}.tier .sec .nm.dn{background:var(--r1)}
@@ -166,7 +166,7 @@ body.dragging .tier.spare{display:block}
 .rows:empty{min-height:18px}
 .row{position:relative;display:grid;grid-template-columns:28px minmax(0,1fr) 26px;align-items:center;column-gap:5px;padding:6px 2px 6px 12px;min-height:54px;background:var(--bg)}
 .row.lifting{opacity:.25}
-.row .tx{display:grid;grid-template-columns:minmax(0,1fr) 24px repeat(3,44px);column-gap:6px;row-gap:2px;align-items:baseline;min-width:0;text-align:right;font-size:13px;color:var(--ink-2)}
+.row .tx{display:grid;grid-template-columns:minmax(0,1fr) 44px 24px repeat(3,44px);column-gap:6px;row-gap:2px;align-items:baseline;min-width:0;text-align:right;font-size:13px;color:var(--ink-2)}
 .row .tx span{overflow:hidden;white-space:nowrap}
 .row .nm{grid-row:span 2;align-self:center;display:flex;flex-wrap:wrap;align-items:baseline;column-gap:4px;text-align:left}   /* the record wraps under the name only when the two won't fit side by side */
 .row .ab{font-size:17px;font-weight:500;letter-spacing:.04em;color:var(--ink)}
@@ -174,8 +174,14 @@ body.dragging .tier.spare{display:block}
 .row .lab{text-align:left;font-size:10px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-3)}
 .row .tx .v{font-size:18px;font-weight:500}   /* the team's rank of the 32 by its DVOA-style rating */
 .row .tx b.v{font-size:20px;font-weight:600;color:var(--ink)}
+.row .tx .all{grid-row:span 2;align-self:center;padding:0 8px;font-size:17px;font-weight:600;color:var(--ink)}   /* the team as a whole, between its name and the offense and defense rows, the size of the name */
 .row .hd{width:26px;height:44px;display:grid;place-items:center;color:var(--ink-3);touch-action:none;cursor:grab}
 @media (max-width:380px){ .row .nm{display:grid;gap:0} }   /* a narrow phone: the record goes under the name */
+@media (max-width:350px){   /* the narrowest phones: every column a little tighter, so the team's name keeps its room */
+  .cols,.row .tx{grid-template-columns:minmax(0,1fr) 32px 22px repeat(3,36px);column-gap:4px}
+  .row .tx .v{font-size:16px}.row .tx b.v{font-size:17px}
+  .row .tx .all{padding:0 4px;font-size:16px}
+}
 .row .hd svg{width:20px;height:20px}
 .ghost{position:fixed;z-index:50;pointer-events:none;box-shadow:0 10px 30px rgba(0,0,0,.25);border-radius:12px;background:var(--sheet);opacity:.96}
 .ghost .row{background:transparent}
@@ -371,17 +377,22 @@ const spanText = () => lastGames() ? `last ${lastGames()} games` : 'season so fa
 const weeksOf = t => (data && data.dvoaWeeks && Array.isArray(data.dvoaWeeks[t]) ? data.dvoaWeeks[t] : []);
 // where a team's DVOA-style number sits among the 32: offense and total high is good, defense low is good
 const dvoaRank = (t, key) => { if (!data || !data.dvoa || !data.dvoa[t]) return null; const low = key.startsWith('def'); const vals = Object.values(data.dvoa).map(d => d[key]).filter(v => v != null).sort((a, b) => low ? a - b : b - a); return vals.indexOf(data.dvoa[t][key]) + 1; };
-// The six ratings (offense and defense: total, pass, rush) as ranks of the 32: offense high-is-good, defense low-is-good, 1 = best. Teams level on a rating share the rank.
+// The ratings as ranks of the 32, 1 = best: offense and defense (total, pass, rush; offense high-is-good, defense low-is-good) and the team as a whole. Teams level on a rating share the rank.
 const STAT_KEYS = { off: ['off', 'offPass', 'offRush'], def: ['def', 'defPass', 'defRush'] };
 const statValue = (t, side, k) => { const d = dvoaOf(t), v = d ? d[STAT_KEYS[side][k]] : null; return typeof v === 'number' ? v : null; };
 function rankTable() {
   const L = {};
   for (const side of ['off', 'def']) for (let k = 0; k < 3; k++) L[side + k] = ABBRS.map(t => statValue(t, side, k)).filter(v => v != null).sort((a, b) => side === 'off' ? b - a : a - b);
+  // the team as a whole: its offense and defense ratings averaged, the defense turned round so that lower (better) counts for it.
+  // Kept as offense minus defense in whole tenths, which puts the teams in the same order as the average and lets level teams tie exactly.
+  const net = t => { const o = statValue(t, 'off', 0), d = statValue(t, 'def', 0); return o == null || d == null ? null : Math.round((o - d) * 10); };
+  L.all = ABBRS.map(net).filter(v => v != null).sort((a, b) => b - a);
   const n = Math.max(2, ...Object.values(L).map(x => x.length));
   const rankOf = (t, side, k) => { const v = statValue(t, side, k); return v == null ? null : L[side + k].indexOf(v) + 1; };
+  const rankAll = t => { const v = net(t); return v == null ? null : L.all.indexOf(v) + 1; };
   // green for the best, red for the worst, the plain text colour in the middle
   const style = r => { if (r == null) return ''; const pos = (r - 1) / (n - 1), p = Math.round(Math.abs(pos - .5) * 200); return ` style="color:color-mix(in srgb, var(--${pos < .5 ? 'win' : 'loss'}) ${p}%, var(--ink-2))"`; };
-  return { rankOf, style, n };
+  return { rankOf, rankAll, style, n };
 }
 // Who is better rested for a game, and why: from the days of rest in the schedule and each team's previous game.
 function restNote(g) {
@@ -437,7 +448,7 @@ function tidyRanks() {
   for (const r of ranks) r.rating = Math.max(RATING_MIN, Math.min(RATING_MAX, Math.round(r.rating || 0)));
   const missing = ABBRS.filter(t => !ranks.some(r => r.team === t));
   if (missing.length) {
-    const net = t => { const d = dvoaOf(t); return d && typeof d.total === 'number' ? d.total : 0; };
+    const net = t => { const d = dvoaOf(t); return d && typeof d.off === 'number' && typeof d.def === 'number' ? Math.round((d.off - d.def) * 10) : 0; };   // the same measure as the Overall rank, so an untouched list starts in that order
     missing.sort((a, b) => net(b) - net(a));
     const at = ranks.findIndex(r => r.rating < 0);
     ranks.splice(at < 0 ? ranks.length : at, 0, ...missing.map(team => ({ team, rating: 0 })));
@@ -711,9 +722,11 @@ const VIEWS = {
     const E = rankTable();
     // each number: the team's rank of the 32 by its DVOA-style rating, coloured by that rank
     const cell = (t, side, k, bold) => { const r = E.rankOf(t, side, k); return `<${bold ? 'b' : 'span'} class="v"${E.style(r)}>${r ?? '–'}</${bold ? 'b' : 'span'}>`; };
+    // the team as a whole: its rank of the 32 by the average of its offense and defense ratings, coloured the same way
+    const all = t => { const r = E.rankAll(t); return `<b class="all"${E.style(r)} aria-label="Overall rank ${r ?? 'unknown'} of 32">${r ?? '–'}</b>`; };
     const rowHTML = t => `<li class="row" data-id="${t}" data-drag>
       ${logo(t)}
-      <span class="tx num"><span class="nm"><span class="ab">${t}</span><span class="rc">${record(t).text}</span></span><span class="lab">Off</span>${cell(t, 'off', 0, true)}${cell(t, 'off', 1)}${cell(t, 'off', 2)}
+      <span class="tx num"><span class="nm"><span class="ab">${t}</span><span class="rc">${record(t).text}</span></span>${all(t)}<span class="lab">Off</span>${cell(t, 'off', 0, true)}${cell(t, 'off', 1)}${cell(t, 'off', 2)}
         <span class="lab">Def</span>${cell(t, 'def', 0, true)}${cell(t, 'def', 1)}${cell(t, 'def', 2)}</span>
       <span class="hd" aria-hidden="true">${ICON.grip}</span>
     </li>`;
@@ -721,9 +734,9 @@ const VIEWS = {
       <header class="bar"><button type="button" class="icon-btn" id="more" aria-label="Backup and settings">${ICON.more}</button><h2>Power Rankings</h2><button type="button" class="icon-btn" id="refresh" aria-label="Refresh">${ICON.refresh}</button></header>
       <div class="status"><span>${esc(stamp())}${data && data.throughWeek ? ` · wk ${data.throughWeek}` : ''}</span></div>
       <p class="hint">Points better or worse than an average team. Drag a team by the lines, or hold it.</p>
-      <p class="fine">Where each team ranks of the 32 by its DVOA-style rating over ${lastGames() ? `its last ${lastGames()} games` : 'the season so far'}: offense and defense, in total and by pass and rush. 1 is best (green), 32 is worst (red).</p>
+      <p class="fine">Where each team ranks of the 32 by its DVOA-style rating over ${lastGames() ? `its last ${lastGames()} games` : 'the season so far'}: overall (its offense and defense ratings averaged), then offense and defense, in total and by pass and rush. 1 is best (green), 32 is worst (red).</p>
       <div class="stick"><div class="status"><span>Ranks of 32 by DVOA · ${esc(spanText())}</span></div>
-      <div class="cols num"><span class="lb">Team</span><span>Total</span><span>Pass</span><span>Rush</span></div></div>
+      <div class="cols num"><span>Team</span><span class="ov">Overall</span><span>Total</span><span>Pass</span><span>Rush</span></div></div>
       ${tiers.map(t => `<section class="tier${t.spare ? ' spare' : ''}" data-list="${t.v}">
         <div class="sec"><span class="nm num ${t.v > 0 ? 'up' : t.v < 0 ? 'dn' : ''}">${sign(t.v, 0)}</span>${t.teams.length ? `<span class="ct">${t.teams.length}</span>` : ''}</div>
         <ul class="rows">${t.teams.map(rowHTML).join('')}</ul>
