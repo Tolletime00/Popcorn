@@ -118,15 +118,20 @@ body[data-view=install] #tabs,body[data-view=team] #tabs{display:none}
 .wkline{border:0;border-top:1px solid var(--line);margin:6px 20px}
 .bet:active{background:var(--fill)}
 .bet .wk{font-size:13px;color:var(--ink-3)}
+.bet .wk small{display:block;font-size:11px}   /* "2-team" under the week: a parlay or teaser */
+.bet .leg{display:block}
+.bet.two .leg{line-height:1.22}
+.bet.two .leg + .leg{margin-top:12px}
 .bet .b{font-size:17px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bet .s{font-size:12px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bet .odds{font-size:15px;color:var(--ink-2);text-align:right}
 .bet .out{font-size:15px;font-weight:500;text-align:center}
 .bet .pl{font-size:16px;font-weight:500;text-align:right}
 .bet .tw{font-size:11px;font-weight:400;color:var(--ink-3);white-space:nowrap}
-.bet.W .out,.bet.W .pl,.bet.W .b{color:var(--win)}
-.bet.L .out,.bet.L .pl,.bet.L .b{color:var(--loss)}
-.bet.P .out,.bet.P .pl,.bet.P .b{color:var(--push)}
+/* the result and the money take the bet's colour; each team takes its own, so a two-team bet shows which side won and which lost */
+.bet.W .out,.bet.W .pl,.bet .b.W{color:var(--win)}
+.bet.L .out,.bet.L .pl,.bet .b.L{color:var(--loss)}
+.bet.P .out,.bet.P .pl,.bet .b.P{color:var(--push)}
 .bets .head{display:grid;grid-template-columns:44px minmax(0,1fr) 54px 30px 72px;column-gap:6px;padding:6px 20px 2px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-3)}
 .bets .head span:nth-child(3),.bets .head span:nth-child(5){text-align:right}
 .bets .head span:nth-child(4){text-align:center}
@@ -285,6 +290,26 @@ body.dragging .tier.spare{display:block}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:500}
 .about{margin-top:8px;padding:16px 24px 4px;border-top:1px solid var(--line);font-size:13px;line-height:1.45;color:var(--ink-2)}
 .preview{padding:4px 24px 0;font-size:15px;color:var(--ink-2);text-align:center}
+/* the bet sheet: a team and its spread, once or twice */
+.form .leg{display:grid;gap:14px}
+.form .quick{display:grid;gap:6px}
+.form .quick .cap{font-size:12px;color:var(--ink-3)}
+.form .quick .seg button{height:36px;font-size:14px;white-space:nowrap}
+/* two teams: each team's name, sign and number share a row above its slider, and everything sits a little closer, so the whole bet fits a phone without scrolling */
+.sheet .form.two{gap:12px}
+.form.two .leg{grid-template-columns:minmax(0,1fr) auto;column-gap:10px;row-gap:2px;align-items:center}
+.form.two .leg .field{height:42px}
+.form.two .leg .sl{display:contents}
+.form.two .leg .lb>span:first-child{display:none}
+.form.two .leg .slider{grid-column:1 / -1}
+/* a short phone: closer still, so the button to add the bet stays in view */
+@media (max-height:700px){
+  .sheet .form.two{gap:8px}
+  .form.two .slider{height:38px}
+  .form.two .leg .field{height:38px}
+  .form.two>.seg button{height:36px}
+  .form.two .primary{height:48px}
+}
 .preview b{font-weight:500;color:var(--ink)}
 
 /* ---------- toast */
@@ -457,15 +482,27 @@ function tidyRanks() {
 
 /* ================================================================== bets */
 const risk = odds => odds < 0 ? -odds : 10000 / odds;   // what it costs to win $100
-function settle(b) {
-  if (b.override) return { out: b.override };
-  const g = gameOf(b.week, b.team);
+// The sides of a bet: one team and its spread, or two for a parlay or teaser (the second is kept in b.more). All are in the bet's week.
+const legsOf = b => [{ team: b.team, spread: b.spread }, ...arr(b.more).filter(l => l && typeof l.team === 'string' && Number.isFinite(l.spread))];
+// this week's line for a team, as its own spread (the data file keeps the away team's)
+const lineOf = (week, team) => { const g = gameOf(week, team); return g && typeof g.spread === 'number' ? (g.away === team ? g.spread : 0 - g.spread) : null; };
+function settleLeg(week, l) {
+  const g = gameOf(week, l.team);
   if (!g) return { out: null, note: 'No game that week' };
-  const mine = g.away === b.team ? g.awayScore : g.homeScore, theirs = g.away === b.team ? g.homeScore : g.awayScore;
-  const opp = g.away === b.team ? `@ ${g.home}` : `vs ${g.away}`;
+  const mine = g.away === l.team ? g.awayScore : g.homeScore, theirs = g.away === l.team ? g.homeScore : g.awayScore;
+  const opp = g.away === l.team ? `@ ${g.home}` : `vs ${g.away}`;
   if (g.status !== 'post') return { out: null, note: g.status === 'in' ? `${opp} · ${mine}–${theirs}${g.detail ? ' · ' + g.detail : ''}` : `${opp} · ${timeFmt.format(new Date(g.kickoff))}`, live: g.status === 'in' };
-  const m = mine - theirs + b.spread;
+  const m = mine - theirs + l.spread;
   return { out: m > 0 ? 'W' : m < 0 ? 'L' : 'P', note: `${opp} · ${mine}–${theirs}` };
+}
+// A bet's result. With two teams it wins only if both do, loses as soon as either loses, and is a push if nothing lost but something pushed.
+function settle(b) {
+  const legs = legsOf(b);
+  if (legs.length === 1) return b.override ? { out: b.override } : settleLeg(b.week, legs[0]);
+  const parts = legs.map(l => settleLeg(b.week, l));
+  if (b.override) return { out: b.override, parts };
+  const out = parts.some(p => p.out === 'L') ? 'L' : parts.some(p => !p.out) ? null : parts.every(p => p.out === 'W') ? 'W' : 'P';
+  return { out, parts, live: !out && parts.some(p => p.live) };
 }
 const payout = (b, out) => out === 'W' ? 100 : out === 'L' ? -risk(b.odds) : 0;
 function season() {
@@ -697,13 +734,13 @@ const VIEWS = {
         <div class="tally right num" aria-label="Season"><span class="pl ${s.pl > 0 ? 'pos' : s.pl < 0 ? 'neg' : ''}">${money(Math.round(s.pl))}</span><span class="rec">${bets.length ? s.text : 'No bets yet'}</span></div></header>
       <div class="status"><span>${esc(stamp())}</span><button type="button" class="refresh" aria-label="Refresh scores">${ICON.refresh}Refresh</button></div>
       <div class="topbtn"><button type="button" class="primary" id="new">New bet</button></div>
-      ${rows.length ? `<div class="bets"><div class="head"><span>Wk</span><span>Bet</span><span>Odds</span><span></span><span>P/L</span></div>${rows.map(({ b, r }, i) => `${i && rows[i - 1].b.week !== b.week ? '<hr class="wkline">' : ''}<button type="button" class="bet ${r.out || 'open'}" data-id="${esc(b.id)}">
-          <span class="wk num">Wk ${b.week}</span>
-          <span><span class="b num">${esc(b.team)} ${esc(spreadText(b.spread))}</span>${r.note ? `<br><span class="s">${esc(r.note)}</span>` : ''}</span>
+      ${rows.length ? `<div class="bets"><div class="head"><span>Wk</span><span>Bet</span><span>Odds</span><span></span><span>P/L</span></div>${rows.map(({ b, r }, i) => { const legs = legsOf(b), parts = r.parts || [r]; return `${i && rows[i - 1].b.week !== b.week ? '<hr class="wkline">' : ''}<button type="button" class="bet ${r.out || 'open'}${legs.length > 1 ? ' two' : ''}" data-id="${esc(b.id)}">
+          <span class="wk num">Wk ${b.week}${legs.length > 1 ? `<small>${legs.length}-team</small>` : ''}</span>
+          <span>${legs.map((l, k) => `<span class="leg"><span class="b num ${parts[k].out || ''}">${esc(l.team)} ${esc(spreadText(l.spread))}</span>${parts[k].note ? `<br><span class="s">${esc(parts[k].note)}</span>` : ''}</span>`).join('')}</span>
           <span class="odds num">${esc(oddsText(b.odds))}</span>
           <span class="out">${r.out || (r.live ? '…' : '')}</span>
           <span class="pl num">${r.out ? esc(money(payout(b, r.out))) : `<span class="tw">to win $100</span>`}</span>
-        </button>`).join('')}</div>` : '<p class="note">No bets yet. Each bet is sized to win $100, so the P/L works itself out from the odds: a win is +$100 and a loss is what it cost to make the bet.</p>'}
+        </button>`; }).join('')}</div>` : '<p class="note">No bets yet. Each bet is sized to win $100, so the P/L works itself out from the odds: a win is +$100 and a loss is what it cost to make the bet. A parlay or teaser is one bet on two teams that wins only if both do.</p>'}
       <div style="height:24px"></div>
     </section>`;
     $('#more').addEventListener('click', moreSheet);
@@ -842,36 +879,94 @@ const VIEWS = {
 };
 
 /* ================================================================== the bet sheet: new, or one to change */
+// Quick fills for a two-team bet: the points a teaser moves each line your way, with the usual price for two teams; and a parlay of two sides at −110 each.
+const TEASERS = [[6, -120], [6.5, -130], [7, -140]];
+const PARLAY_ODDS = 264;
+const TWO_RULE = 'Both teams have to win: the bet is lost as soon as one of them loses, and a win with a push is a push.';
 function betSheet(id) {
   const b = id ? bets.find(x => x.id === id) : null;
-  const week = b ? b.week : upcomingWeek(), team = b ? b.team : (ranks[0] && ranks[0].team) || 'ARI', spread = b ? b.spread : 0, odds = b ? b.odds : -110;
+  const had = b ? legsOf(b).slice(0, 2) : [{ team: (ranks[0] && ranks[0].team) || 'ARI', spread: 0 }];
+  const other = had[1] || { team: (ranks.find(x => x.team !== had[0].team) || { team: ABBRS.find(t => t !== had[0].team) }).team, spread: 0 };   // the second team, if it comes to that
+  const week = b ? b.week : upcomingWeek(), odds = b ? b.odds : -110;
   const r = b ? settle(b) : null;
-  openSheet(`${head(b ? 'Bet' : 'New bet')}<form class="form" id="f" autocomplete="off">
+  // one side of the bet: the team, and its spread to slide or type
+  const legHTML = (n, l) => `<div class="leg" data-leg="${n}"${n === 2 && had.length < 2 ? ' hidden' : ''}>
+        <select class="field" data-k="team" aria-label="${n === 1 ? 'Team' : 'Second team'}">${ABBRS.map(t => `<option value="${t}"${t === l.team ? ' selected' : ''}>${t}</option>`).join('')}</select>
+        ${sliderHTML('spread' + n, 'Spread', SPREADS, nearestSpread(l.spread), () => '', 40).replace('<b class="num"></b>', `<span class="oddsin"><span class="seg mini" data-seg="ssign"><button type="button" data-v="-" aria-pressed="${l.spread < 0}" aria-label="Minus, giving points">−</button><button type="button" data-v="+" aria-pressed="${l.spread >= 0}" aria-label="Plus, getting points">+</button></span><input class="box num" id="spreadbox${n === 1 ? '' : n}" type="text" inputmode="decimal" maxlength="5" value="${Math.abs(l.spread)}" aria-label="${n === 1 ? 'Spread' : 'The second team’s spread'}, the number"></span>`)}
+      </div>`;
+  const several = had.length > 1;
+  openSheet(`${head(b ? 'Bet' : 'New bet')}<form class="form${several ? ' two' : ''}" id="f" autocomplete="off">
       ${sliderHTML('week', 'Week', WEEKS, WEEKS.indexOf(week), v => `Week ${v}`)}
-      <select class="field" data-k="team" aria-label="Team">${ABBRS.map(t => `<option value="${t}"${t === team ? ' selected' : ''}>${t}</option>`).join('')}</select>
-      ${sliderHTML('spread', 'Spread', SPREADS, nearestSpread(spread), () => '', 40).replace('<b class="num"></b>', `<span class="oddsin"><span class="seg mini" data-seg="ssign"><button type="button" data-v="-" aria-pressed="${spread < 0}" aria-label="Minus, giving points">−</button><button type="button" data-v="+" aria-pressed="${spread >= 0}" aria-label="Plus, getting points">+</button></span><input class="box num" id="spreadbox" type="text" inputmode="decimal" maxlength="5" value="${Math.abs(spread)}" aria-label="Spread, the number"></span>`)}
+      <div class="seg" data-seg="teams" role="group" aria-label="Kind of bet"><button type="button" data-v="1" aria-pressed="${!several}">Straight bet</button><button type="button" data-v="2" aria-pressed="${several}">Parlay or teaser</button></div>
+      ${legHTML(1, had[0])}
+      ${legHTML(2, other)}
+      <div class="quick"${several ? '' : ' hidden'}><span class="cap">Fill in the week’s lines and the usual odds</span><div class="seg" data-seg="fill" role="group" aria-label="Fill in the week’s lines and the usual odds"><button type="button" data-v="0" aria-pressed="false">Parlay</button>${TEASERS.map(([pts]) => `<button type="button" data-v="${pts}" aria-pressed="false">Tease ${pts}</button>`).join('')}</div></div>
       ${sliderHTML('odds', 'Odds', ODDS, nearestOdds(odds), () => '').replace('<b class="num"></b>', `<span class="oddsin"><span class="seg mini" data-seg="sign"><button type="button" data-v="-" aria-pressed="${odds < 0}" aria-label="Minus">−</button><button type="button" data-v="+" aria-pressed="${odds >= 0}" aria-label="Plus">+</button></span><input class="box num" id="oddsbox" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" value="${Math.abs(odds)}" aria-label="Odds, the number"></span>`)}
       <p class="preview" id="pv"></p>
       ${b ? `<div class="seg" data-seg="out">${[['', 'Auto'], ['W', 'Win'], ['L', 'Loss'], ['P', 'Push']].map(([v, l]) => `<button type="button" data-v="${v}" aria-pressed="${(b.override || '') === v}">${l}</button>`).join('')}</div>` : ''}
       <button type="submit" class="primary">${b ? 'Save' : 'Add bet'}</button>
     </form>
-    ${b ? `<p class="foot">${r.out && !b.override ? 'Settled from the final score.' : r.note ? esc(r.note) + '.' : 'Not settled yet.'} Auto settles it from the score once the game is final.</p><div class="actions"><button type="button" class="item danger" id="del"><span class="l">Delete bet</span></button></div>` : ''}`, el => {
-    const f = $('#f', el), sel = $('[data-k=team]', f), pv = $('#pv', el), box = $('#oddsbox', el), signSeg = $('[data-seg=sign]', el), sbox = $('#spreadbox', el), ssignSeg = $('[data-seg=ssign]', el);
-    let oddsVal = odds, spreadVal = spread, weekS, spreadS, oddsS;
-    const preview = () => { const t = sel.value; pv.innerHTML = `<b>${t} ${esc(spreadText(spreadVal))}</b> at ${esc(oddsText(oddsVal))} · risk ${esc(money(risk(oddsVal)).replace(/^[+−]/, ''))} to win $100`; };
-    // the odds and the spread can be typed as well as slid; each box and slider keep each other up to date
-    const paintOdds = () => { box.value = String(Math.abs(oddsVal)); for (const b of $$('button', signSeg)) b.setAttribute('aria-pressed', String((b.dataset.v === '-') === (oddsVal < 0))); };
-    const paintSpread = () => { sbox.value = String(Math.abs(spreadVal)); for (const b of $$('button', ssignSeg)) b.setAttribute('aria-pressed', String((b.dataset.v === '-') === (spreadVal < 0))); };
-    weekS = wireSlider(el, 'week', WEEKS, v => `Week ${v}`);
-    spreadS = wireSlider(el, 'spread', SPREADS, () => '', v => { spreadVal = v; paintSpread(); preview(); });
-    oddsS = wireSlider(el, 'odds', ODDS, () => '', v => { oddsVal = v; paintOdds(); preview(); });
-    sbox.addEventListener('input', () => { const n = parseFloat(sbox.value.replace(/[^0-9.]/g, '')); if (!Number.isFinite(n)) return; spreadVal = Math.round(n * 2) / 2 * (spreadVal < 0 || (spreadVal === 0 && $('[data-v="-"]', ssignSeg).getAttribute('aria-pressed') === 'true') ? -1 : 1); spreadS.set(nearestSpread(spreadVal)); preview(); });
-    sbox.addEventListener('blur', () => { if (!Number.isFinite(spreadVal)) spreadVal = 0; spreadVal = Math.max(-50, Math.min(50, spreadVal)); paintSpread(); spreadS.set(nearestSpread(spreadVal)); preview(); });
-    ssignSeg.addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (!b) return; spreadVal = (b.dataset.v === '-' ? -1 : 1) * Math.abs(spreadVal); paintSpread(); spreadS.set(nearestSpread(spreadVal)); preview(); });
-    box.addEventListener('input', () => { const n = parseInt(box.value.replace(/\D/g, ''), 10); if (!n) return; oddsVal = (oddsVal < 0 ? -1 : 1) * n; oddsS.set(nearestOdds(oddsVal)); preview(); });
+    <p class="foot" id="rule"${several ? '' : ' hidden'}>${TWO_RULE}</p>
+    ${b ? `<p class="foot">${several && !b.override && r.out === 'L' && r.parts.some(x => !x.out) ? `Lost already: ${esc(had[r.parts.findIndex(x => x.out === 'L')].team)} did not cover.` : r.out && !b.override ? `Settled from the final score${several ? 's' : ''}.` : !several && r.note ? esc(r.note) + '.' : 'Not settled yet.'} Auto settles it from the score${several ? 's' : ''} once the game${several ? 's are' : ' is'} final.</p><div class="actions"><button type="button" class="item danger" id="del"><span class="l">Delete bet</span></button></div>` : ''}`, el => {
+    const f = $('#f', el), pv = $('#pv', el), box = $('#oddsbox', el), signSeg = $('[data-seg=sign]', el), teamsSeg = $('[data-seg=teams]', el);
+    let two = several, oddsVal = odds, touched = !!b, weekS, oddsS, L1, L2;   // touched: the odds are the bettor's own, not a starting value to swap when the kind of bet changes
+    let fill = null, wk = week;   // fill: the chip that is on (0 for a parlay, or a teaser's points). While one is on, a team picked gets its own line and a new week refills both; a spread set by hand stays until then
+    const price = () => `at ${esc(oddsText(oddsVal))} · risk ${esc(money(risk(oddsVal)).replace(/^[+−]/, ''))} to win $100`;
+    const side = L => `<b>${L.team()} ${esc(spreadText(L.spread()))}</b>`;
+    const preview = () => { pv.innerHTML = two ? `${side(L1)} and ${side(L2)}<br>${price()}` : `${side(L1)} ${price()}`; };
+    // the odds and each spread can be typed as well as slid; each box and its slider keep each other up to date
+    const wireLeg = (n, start) => {
+      const root = $(`[data-leg="${n}"]`, el), sel = $('[data-k=team]', root), sbox = $('.box', root), sseg = $('[data-seg=ssign]', root);
+      let val = start;
+      const paint = () => { sbox.value = String(Math.abs(val)); for (const x of $$('button', sseg)) x.setAttribute('aria-pressed', String((x.dataset.v === '-') === (val < 0))); };
+      const slider = wireSlider(el, 'spread' + n, SPREADS, () => '', v => { val = v; paint(); preview(); });
+      sbox.addEventListener('input', () => { const x = parseFloat(sbox.value.replace(/[^0-9.]/g, '')); if (!Number.isFinite(x)) return; val = Math.round(x * 2) / 2 * (val < 0 || (val === 0 && $('[data-v="-"]', sseg).getAttribute('aria-pressed') === 'true') ? -1 : 1); slider.set(nearestSpread(val)); preview(); });
+      sbox.addEventListener('blur', () => { if (!Number.isFinite(val)) val = 0; val = Math.max(-50, Math.min(50, val)); paint(); slider.set(nearestSpread(val)); preview(); });
+      // at 0 there is no sign to show, so the button just tapped stays lit: − and then a number typed is a minus number
+      sseg.addEventListener('click', e => { const x = e.target.closest('button[data-v]'); if (!x) return; val = (x.dataset.v === '-' ? -1 : 1) * Math.abs(val) || 0; paint(); if (!val) for (const y of $$('button', sseg)) y.setAttribute('aria-pressed', String(y === x)); slider.set(nearestSpread(val)); preview(); });
+      sel.addEventListener('change', () => { if (fill != null) lines([n]); preview(); });
+      return { team: () => sel.value, spread: () => val, set: v => { val = Math.max(-50, Math.min(50, v)); paint(); slider.set(nearestSpread(val)); } };
+    };
+    // the chips: which one is on, and the spreads it sets (the week's line, plus a teaser's points) for the first team, the second, or both
+    const fillSeg = $('[data-seg=fill]', el);
+    const paintFill = () => { for (const x of $$('button', fillSeg)) x.setAttribute('aria-pressed', String(fill != null && +x.dataset.v === fill)); };
+    const lines = which => {
+      const off = [], none = [];   // teams with no game that week, and teams whose game has no line yet: their spreads stay as they are
+      for (const n of which) {
+        const L = n === 1 ? L1 : L2, t = L.team(), line = lineOf(wk, t);
+        if (line != null) L.set(Math.round((line + fill) * 2) / 2);
+        else { const list = gameOf(wk, t) ? none : off; if (!list.includes(t)) list.push(t); }
+      }
+      const say = [];
+      if (off.length) say.push(`${off.join(' and ')} ${off.length > 1 ? 'have' : 'has'} no game in week ${wk}.`);
+      if (none.length) say.push(`No line yet for ${none.join(' or ')} in week ${wk}: set ${none.length > 1 ? 'those spreads' : 'that spread'} yourself.`);
+      if (say.length) toast(say.join(' '));
+    };
+    L1 = wireLeg(1, had[0].spread); L2 = wireLeg(2, other.spread);
+    const paintOdds = () => { box.value = String(Math.abs(oddsVal)); for (const x of $$('button', signSeg)) x.setAttribute('aria-pressed', String((x.dataset.v === '-') === (oddsVal < 0))); };
+    const setOdds = v => { oddsVal = v; paintOdds(); oddsS.set(nearestOdds(oddsVal)); };
+    weekS = wireSlider(el, 'week', WEEKS, v => `Week ${v}`, v => { if (v === wk) return; wk = v; if (two && fill != null) { lines([1, 2]); preview(); } });
+    oddsS = wireSlider(el, 'odds', ODDS, () => '', v => { oddsVal = v; touched = true; paintOdds(); preview(); });
+    box.addEventListener('input', () => { const n = parseInt(box.value.replace(/\D/g, ''), 10); if (!n) return; oddsVal = (oddsVal < 0 ? -1 : 1) * n; touched = true; oddsS.set(nearestOdds(oddsVal)); preview(); });
     box.addEventListener('blur', () => { if (Math.abs(oddsVal) < 100) oddsVal = oddsVal < 0 ? -100 : 100; paintOdds(); oddsS.set(nearestOdds(oddsVal)); preview(); });
-    signSeg.addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (!b) return; oddsVal = (b.dataset.v === '-' ? -1 : 1) * Math.abs(oddsVal); paintOdds(); oddsS.set(nearestOdds(oddsVal)); preview(); });
-    sel.addEventListener('change', preview);
+    signSeg.addEventListener('click', e => { const x = e.target.closest('button[data-v]'); if (!x) return; oddsVal = (x.dataset.v === '-' ? -1 : 1) * Math.abs(oddsVal); touched = true; paintOdds(); oddsS.set(nearestOdds(oddsVal)); preview(); });
+    // one team or two. Until the odds have been set by hand they follow the kind of bet: −110 for a straight bet; for two teams, the odds of the last such bet (a teaser's, the first time), then whatever a chip sets
+    teamsSeg.addEventListener('click', e => {
+      const x = e.target.closest('button[data-v]'); if (!x || (x.dataset.v === '2') === two) return;
+      two = !two;
+      f.classList.toggle('two', two); $('[data-leg="2"]', el).hidden = !two; $('.quick', el).hidden = !two; $('#rule', el).hidden = !two;
+      fill = null; paintFill();   // the chips belong to this kind of bet only
+      for (const y of $$('button', teamsSeg)) y.setAttribute('aria-pressed', String(y === x));
+      if (!touched) setOdds(two ? (Number.isFinite(meta.twoOdds) && Math.abs(meta.twoOdds) >= 100 ? meta.twoOdds : TEASERS[0][1]) : -110);
+      preview();
+    });
+    // Parlay: both teams at the week's lines. Tease 6: each line moved 6 points your way. Either sets the usual odds and stays on; everything can still be changed after.
+    fillSeg.addEventListener('click', e => {
+      const x = e.target.closest('button[data-v]'); if (!x) return;
+      fill = +x.dataset.v; paintFill();
+      setOdds(fill ? (TEASERS.find(t => t[0] === fill) || TEASERS[0])[1] : PARLAY_ODDS);
+      lines([1, 2]); preview();
+    });
     preview();
     let override = b ? b.override || null : null;
     const seg = $('[data-seg=out]', el);
@@ -879,8 +974,10 @@ function betSheet(id) {
     f.addEventListener('submit', e => {
       e.preventDefault();
       if (Math.abs(oddsVal) < 100) oddsVal = oddsVal < 0 ? -100 : 100;
-      const rec = { week: weekS.get(), team: sel.value, spread: spreadVal, odds: oddsVal };
-      if (b) Object.assign(b, rec, { override }); else bets.push({ id: 'b' + uid(), ...rec, override: null, placed: new Date().toISOString() });
+      if (two && L2.team() === L1.team()) { toast('Pick two different teams.'); return; }
+      const rec = { week: weekS.get(), team: L1.team(), spread: L1.spread(), odds: oddsVal };
+      if (two) { rec.more = [{ team: L2.team(), spread: L2.spread() }]; meta.twoOdds = oddsVal; }
+      if (b) { Object.assign(b, rec, { override }); if (!two) delete b.more; } else bets.push({ id: 'b' + uid(), ...rec, override: null, placed: new Date().toISOString() });
       persist(1); closeSheet(); render(true);
     });
     if (b) arm($('#del', el), 'delete', () => { bets = bets.filter(x => x.id !== id); persist(1); closeSheet(); render(true); });
