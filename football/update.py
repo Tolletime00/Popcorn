@@ -2,15 +2,15 @@
 """Builds football/data/data.json for the Football app.
 
 Schedule, lines and scores come from nflverse (games.csv), with ESPN's scoreboard laid over it for
-live scores, final status and the latest spreads. The nflverse play-by-play feeds the ratings the
-app shows: a DVOA-style rating (dvoa_calc.py), our own calculation built the way FTN describes
-DVOA, not FTN's numbers, counting only each team's last LAST_GAMES games of the regular season.
-EPA per play for the whole season (the numbers rbsdm.com shows) is still written to the file, though
-the app no longer shows it: a copy of the app left open from before the switch keeps its numbers,
-and going back to EPA would need nothing rebuilt. ESPN's standings say which teams are out of the
-playoff race; the app puts a line through their names. Team logos are fetched once from ESPN.
-
-Runs on GitHub Actions on a schedule; writes only when something changed. Standard library only.
+live scores, final status and the latest spreads. The nflverse play-by-play, the data rbsdm.com is
+built on, gives the numbers the app shows: EPA per play for offense and defense, over all plays,
+dropbacks and rushes, counting only each team's last LAST_GAMES games of the regular season.
+Two more sets are written to the file though the app does not show them: EPA per play over the whole
+season, and a DVOA-style rating over the same last games (dvoa_calc.py; our own calculation built the
+way FTN describes DVOA, not FTN's numbers). A copy of the app left open from before a switch keeps
+its numbers, and going from one to another needs nothing rebuilt. ESPN's standings say which teams
+are out of the playoff race; the app puts a line through their names. Team logos are fetched once
+from ESPN.
 """
 import csv, gzip, io, json, os, sys, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -22,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, 'data', 'data.json')
 LOGOS = os.path.join(HERE, 'logos')
 SEASON = int(os.environ.get('SEASON') or (datetime.now(timezone.utc).year if datetime.now(timezone.utc).month >= 3 else datetime.now(timezone.utc).year - 1))
-LAST_GAMES = 8   # the DVOA-style ratings count each team's most recent games only: this many
+LAST_GAMES = 8   # the numbers the app shows count each team's most recent games only: this many
 GAMES_URL = 'https://github.com/nflverse/nflverse-data/releases/download/schedules/games.csv'
 PBP_URL = f'https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_{SEASON}.csv.gz'
 ESPN_URL = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?week={week}&seasontype=2&dates={season}'
@@ -180,9 +180,11 @@ def eliminated(old):
 
 
 def ratings():
-    """From the play-by-play: the DVOA-style ratings over each team's last LAST_GAMES games, the weeks those games were in, and EPA per play for the season."""
+    """From the play-by-play: EPA per play over each team's last LAST_GAMES games and over the season, the DVOA-style ratings over those last games, and the weeks they were in."""
     raw = gzip.decompress(fetch(PBP_URL, timeout=300)).decode('utf-8')
-    acc = {t: {'off': [[0.0, 0], [0.0, 0], [0.0, 0]], 'def': [[0.0, 0], [0.0, 0], [0.0, 0]]} for t in TEAMS}
+    blank = lambda: {'off': [[0.0, 0], [0.0, 0], [0.0, 0]], 'def': [[0.0, 0], [0.0, 0], [0.0, 0]]}   # a sum and a count for all plays, dropbacks and rushes
+    acc = {t: blank() for t in TEAMS}   # the season
+    by_week = {}                        # (team, week) -> the same sums for that one game
     through = 0
     plays = []
     for r in csv.DictReader(io.StringIO(raw)):
@@ -200,19 +202,32 @@ def ratings():
         pos, de = r.get('posteam'), r.get('defteam')
         if pos not in acc or de not in acc:
             continue
-        through = max(through, int(r.get('week') or 0))
+        week = int(r.get('week') or 0)
+        through = max(through, week)
         for side, team in (('off', pos), ('def', de)):
-            a = acc[team][side]
-            a[0][0] += e; a[0][1] += 1
-            if is_pass: a[1][0] += e; a[1][1] += 1
-            if is_rush: a[2][0] += e; a[2][1] += 1
-    out = {}
-    for t, s in acc.items():
-        out[t] = {side: [round(x[0] / x[1], 3) if x[1] else None for x in s[side]] for side in ('off', 'def')}
-        out[t]['plays'] = s['off'][0][1]
+            for a in (acc[team][side], by_week.setdefault((team, week), blank())[side]):
+                a[0][0] += e; a[0][1] += 1
+                if is_pass: a[1][0] += e; a[1][1] += 1
+                if is_rush: a[2][0] += e; a[2][1] += 1
+
+    def per_play(s):
+        out = {side: [round(x[0] / x[1], 3) if x[1] else None for x in s[side]] for side in ('off', 'def')}
+        out['plays'] = s['off'][0][1]
+        return out
+    season = {t: per_play(s) for t, s in acc.items()}
+    # each team's last games: a team plays once a week, so its weeks are its games, and a bye is a week it is not in
+    epa_weeks = {t: sorted(w for (team, w) in by_week if team == t)[-LAST_GAMES:] for t in TEAMS}
+    last = {}
+    for t in TEAMS:
+        s = blank()
+        for w in epa_weeks[t]:
+            for side in ('off', 'def'):
+                for i in range(3):
+                    s[side][i][0] += by_week[(t, w)][side][i][0]; s[side][i][1] += by_week[(t, w)][side][i][1]
+        last[t] = per_play(s)
     through = max([through] + [p['week'] for p in plays])
     weeks = {t: sorted(w) for t, w in dvoa_calc.windows(plays, TEAMS, LAST_GAMES).items()}
-    return out, through, dvoa_calc.compute(plays, TEAMS, last=LAST_GAMES), weeks
+    return {'epa': season, 'epaLast': last, 'epaWeeks': epa_weeks, 'through': through, 'dvoa': dvoa_calc.compute(plays, TEAMS, last=LAST_GAMES), 'dvoaWeeks': weeks}
 
 
 def logos():
@@ -242,16 +257,19 @@ def main():
     games = schedule()
     print(f'{len(games)} games for {SEASON}')
     print(f'espn matched {espn_overlay(games)} games')
-    teams, through, dvoa, weeks = ratings()
-    print(f'ratings through week {through}: dvoa-style over the last {LAST_GAMES} games, epa over the season')
+    r = ratings()
+    print(f"through week {r['through']}: epa over the last {LAST_GAMES} games and the season, dvoa-style over the last {LAST_GAMES}")
     logos()
     body = {
-        'app': 'Football', 'season': SEASON, 'throughWeek': through,
+        'app': 'Football', 'season': SEASON, 'throughWeek': r['through'],
         'games': sorted(games.values(), key=lambda g: (g['week'], g['kickoff'], g['away'])),
-        'epa': teams,           # the whole season; not shown by the app any more
-        'dvoa': dvoa,           # each team's last LAST_GAMES games
+        'epaLast': r['epaLast'],     # EPA per play over each team's last LAST_GAMES games: what the app shows
+        'epaGames': LAST_GAMES,
+        'epaWeeks': r['epaWeeks'],   # the weeks those games were in, team by team
+        'epa': r['epa'],             # EPA per play over the whole season; not shown
+        'dvoa': r['dvoa'],           # the DVOA-style rating over each team's last LAST_GAMES games; not shown
         'dvoaGames': LAST_GAMES,
-        'dvoaWeeks': weeks,     # the weeks those games were in, team by team
+        'dvoaWeeks': r['dvoaWeeks'],
         'dvoaNote': f"DVOA-style: our own calculation from nflverse play-by-play, built the way FTN describes DVOA, over each team's last {LAST_GAMES} games. Not FTN's numbers.",
         'eliminated': eliminated(old),   # out of the playoff race, by ESPN's standings
     }
