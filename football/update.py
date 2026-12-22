@@ -7,7 +7,8 @@ app shows: a DVOA-style rating (dvoa_calc.py), our own calculation built the way
 DVOA, not FTN's numbers, counting only each team's last LAST_GAMES games of the regular season.
 EPA per play for the whole season (the numbers rbsdm.com shows) is still written to the file, though
 the app no longer shows it: a copy of the app left open from before the switch keeps its numbers,
-and going back to EPA would need nothing rebuilt. Team logos are fetched once from ESPN.
+and going back to EPA would need nothing rebuilt. ESPN's standings say which teams are out of the
+playoff race; the app puts a line through their names. Team logos are fetched once from ESPN.
 
 Runs on GitHub Actions on a schedule; writes only when something changed. Standard library only.
 """
@@ -25,6 +26,8 @@ LAST_GAMES = 8   # the DVOA-style ratings count each team's most recent games on
 GAMES_URL = 'https://github.com/nflverse/nflverse-data/releases/download/schedules/games.csv'
 PBP_URL = f'https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_{SEASON}.csv.gz'
 ESPN_URL = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?week={week}&seasontype=2&dates={season}'
+STANDINGS_URL = 'https://site.api.espn.com/apis/v2/sports/football/nfl/standings?season={season}'
+PLAYOFF_TEAMS = 14   # of the 32: so no more than 18 can ever be out
 LOGO_URL = 'https://a.espncdn.com/combiner/i?img=/i/teamlogos/nfl/500/{abbr}.png&w=120&h=120'
 ESPN_TO_NFLVERSE = {'LAR': 'LA', 'WSH': 'WAS'}
 # stadiums outside the US, by a word in their nflverse name, and the city the app shows
@@ -143,6 +146,39 @@ def espn_overlay(games):
     return hits
 
 
+def read_eliminated(d):
+    """The teams ESPN's standings mark as eliminated from playoff contention, under our abbreviations.
+
+    Raises ValueError when the answer is not this season's 32 teams or cannot be right, so that a changed
+    or mistaken answer is never taken to mean that nobody is out.
+    """
+    marks = {}
+    for conf in d.get('children') or []:
+        st = conf.get('standings') or {}
+        if st.get('season') != SEASON:   # asked for a season it does not have, ESPN answers with the one it does
+            raise ValueError(f"the standings are for {st.get('season')}, not {SEASON}")
+        for e in st.get('entries') or []:
+            ab = str((e.get('team') or {}).get('abbreviation'))
+            mark = next((x for x in e.get('stats') or [] if x.get('name') == 'clincher'), None) or {}   # no mark at all: still in it, nothing clinched
+            marks[ESPN_TO_NFLVERSE.get(ab, ab)] = str(mark.get('displayValue') or '').strip().lower() == 'e' or 'eliminated from playoff' in str(mark.get('description') or '').lower()
+    if sorted(marks) != sorted(TEAMS):
+        raise ValueError(f'the standings list {len(marks)} teams, not the {len(TEAMS)}')
+    out = sorted(t for t, gone in marks.items() if gone)
+    if len(out) > len(TEAMS) - PLAYOFF_TEAMS:
+        raise ValueError(f'the standings mark {len(out)} teams as eliminated; no more than {len(TEAMS) - PLAYOFF_TEAMS} can be')
+    return out
+
+
+def eliminated(old):
+    """The teams that can no longer reach the playoffs. If ESPN's standings cannot be read, the list from the last run stands: a team that is out stays out."""
+    try:
+        return read_eliminated(json.loads(fetch(STANDINGS_URL.format(season=SEASON), timeout=40)))
+    except Exception as e:
+        print(f'espn standings: {e}', file=sys.stderr)
+        kept = old.get('eliminated') if isinstance(old, dict) and old.get('season') == SEASON else None
+        return sorted(t for t in kept if t in TEAMS) if isinstance(kept, list) else []
+
+
 def ratings():
     """From the play-by-play: the DVOA-style ratings over each team's last LAST_GAMES games, the weeks those games were in, and EPA per play for the season."""
     raw = gzip.decompress(fetch(PBP_URL, timeout=300)).decode('utf-8')
@@ -192,7 +228,17 @@ def logos():
             print(f'logo {t}: {e}', file=sys.stderr)
 
 
+def previous():
+    """The data file as the last run left it; None if there is none or it cannot be read."""
+    try:
+        with open(DATA, encoding='utf-8') as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
 def main():
+    old = previous()
     games = schedule()
     print(f'{len(games)} games for {SEASON}')
     print(f'espn matched {espn_overlay(games)} games')
@@ -207,14 +253,9 @@ def main():
         'dvoaGames': LAST_GAMES,
         'dvoaWeeks': weeks,     # the weeks those games were in, team by team
         'dvoaNote': f"DVOA-style: our own calculation from nflverse play-by-play, built the way FTN describes DVOA, over each team's last {LAST_GAMES} games. Not FTN's numbers.",
+        'eliminated': eliminated(old),   # out of the playoff race, by ESPN's standings
     }
-    old = None
-    if os.path.exists(DATA):
-        try:
-            with open(DATA, encoding='utf-8') as f:
-                old = json.load(f)
-        except Exception:
-            old = None
+    print(f"{len(body['eliminated'])} teams out of the playoff race")
     if old and {k: v for k, v in old.items() if k != 'updated'} == body:
         print('no change')
         return

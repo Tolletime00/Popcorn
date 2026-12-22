@@ -170,6 +170,7 @@ body.dragging .tier.spare{display:block}
 .row .tx span{overflow:hidden;white-space:nowrap}
 .row .nm{grid-row:span 2;align-self:center;display:flex;flex-wrap:wrap;align-items:baseline;column-gap:4px;text-align:left}   /* the record wraps under the name only when the two won't fit side by side */
 .row .ab{font-size:17px;font-weight:500;letter-spacing:.04em;color:var(--ink)}
+.row .ab.out,.card .tm .ab b.out{text-decoration:line-through;text-decoration-thickness:1.5px}   /* a team that can no longer reach the playoffs */
 .row .rc{font-size:12px;color:var(--ink-2)}
 .row .lab{text-align:left;font-size:10px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-3)}
 .row .tx .v{font-size:18px;font-weight:500}   /* the team's rank of the 32 by its DVOA-style rating */
@@ -370,6 +371,8 @@ function persist(changes = 0) {
 }
 const games = () => data ? data.games : [];
 const dvoaOf = t => (data && data.dvoa && data.dvoa[t]) || null;
+// Out of the playoff race: the teams ESPN's standings mark as eliminated from playoff contention, which the data file lists. Their names get a line through them.
+const isOut = t => !!(data && Array.isArray(data.eliminated) && data.eliminated.includes(t));
 // What the ratings count: each team's last so-many games when the data file says so, the whole season in a copy of it from before that.
 const lastGames = () => (data && Number.isInteger(data.dvoaGames) && data.dvoaGames > 0 ? data.dvoaGames : 0);
 const spanText = () => lastGames() ? `last ${lastGames()} games` : 'season so far';
@@ -726,7 +729,7 @@ const VIEWS = {
     const all = t => { const r = E.rankAll(t); return `<b class="all"${E.style(r)} aria-label="Overall rank ${r ?? 'unknown'} of 32">${r ?? '–'}</b>`; };
     const rowHTML = t => `<li class="row" data-id="${t}" data-drag>
       ${logo(t)}
-      <span class="tx num"><span class="nm"><span class="ab">${t}</span><span class="rc">${record(t).text}</span></span>${all(t)}<span class="lab">Off</span>${cell(t, 'off', 0, true)}${cell(t, 'off', 1)}${cell(t, 'off', 2)}
+      <span class="tx num"><span class="nm"><span class="ab${isOut(t) ? ' out' : ''}">${t}</span>${isOut(t) ? '<span class="sr"> (out of the playoff race)</span>' : ''}<span class="rc">${record(t).text}</span></span>${all(t)}<span class="lab">Off</span>${cell(t, 'off', 0, true)}${cell(t, 'off', 1)}${cell(t, 'off', 2)}
         <span class="lab">Def</span>${cell(t, 'def', 0, true)}${cell(t, 'def', 1)}${cell(t, 'def', 2)}</span>
       <span class="hd" aria-hidden="true">${ICON.grip}</span>
     </li>`;
@@ -802,7 +805,7 @@ const VIEWS = {
     // a check mark beside each team; one per game, so checking the other team moves it
     const pick = (g, t) => `<button type="button" class="pick${picks[g.id] === t ? ' on' : ''}" data-pick="${t}" aria-pressed="${picks[g.id] === t}" aria-label="Check ${esc(TEAMS[t] || t)}">${ICON.check}</button>`;
     // a team's row: its check, its name (the home side marked) and power rating, then its offense against the other side's defense; the away row also carries the spread and your line, which run across both rows
-    const trow = (g, t, opp, home, yours) => `${pick(g, t)}<button type="button" class="tm" data-team="${t}" aria-label="${esc(TEAMS[t] || t)}: game log"><span class="ab"><small>${home ? (g.neutral ? 'vs' : '@') : ''}</small><b>${t}</b></span><span class="pr num">${sign(ratingOf(t), 0)}</span></button>${home ? '' : `<span class="sp num" title="The spread, for ${t}">${esc(spreadText(g.spread))}</span><span class="my num" title="Your line for ${t}, from your power ratings">${esc(spreadText(yours))}</span>`}${chip(t, opp, 0)}${chip(t, opp, 1)}${chip(t, opp, 2)}`;
+    const trow = (g, t, opp, home, yours) => `${pick(g, t)}<button type="button" class="tm" data-team="${t}" aria-label="${esc(TEAMS[t] || t)}${isOut(t) ? ', out of the playoff race' : ''}: game log"><span class="ab"><small>${home ? (g.neutral ? 'vs' : '@') : ''}</small><b${isOut(t) ? ' class="out"' : ''}>${t}</b></span><span class="pr num">${sign(ratingOf(t), 0)}</span></button>${home ? '' : `<span class="sp num" title="The spread, for ${t}">${esc(spreadText(g.spread))}</span><span class="my num" title="Your line for ${t}, from your power ratings">${esc(spreadText(yours))}</span>`}${chip(t, opp, 0)}${chip(t, opp, 1)}${chip(t, opp, 2)}`;
     const card = g => {
       const ra = ratingOf(g.away), rh = ratingOf(g.home);
       const yours = rh - ra + (g.neutral ? 0 : HFA);   // the away team's line by your ratings
@@ -915,7 +918,8 @@ function moreSheet() {
     <label class="item" for="pick"><span class="l">Restore from a backup</span><span class="s">Pick ${BACKUP_NAME} from OneDrive</span></label>
     <button type="button" class="item" id="reset"><span class="l">Reset the power rankings</span><span class="s">Every team back to 0</span></button>
     <p class="about">Scores, spreads and ratings are rebuilt every few hours from nflverse play-by-play data and ESPN’s scoreboard. ${esc(stamp())}. Bets and rankings stay on this phone.</p>
-    <p class="about" style="border-top:0;padding-top:4px">${DVOA_NOTE}${lastGames() ? ` It counts only each team’s last ${lastGames()} games.` : ''} Run on the whole of the 2024 and 2025 seasons, the method landed within about three points of FTN’s published numbers for the typical team.</p>`, el => {
+    <p class="about" style="border-top:0;padding-top:4px">${DVOA_NOTE}${lastGames() ? ` It counts only each team’s last ${lastGames()} games.` : ''} Run on the whole of the 2024 and 2025 seasons, the method landed within about three points of FTN’s published numbers for the typical team.</p>
+    <p class="about" style="border-top:0;padding-top:4px">A line through a team’s name on Power Rankings and Matchups means it can no longer reach the playoffs, by ESPN’s standings.</p>`, el => {
     $('#backup', el).addEventListener('click', backup);
     arm($('#reset', el), 'reset', () => { ranks = []; meta.ranked = false; tidyRanks(); persist(1); closeSheet(); render(true); });
   });
