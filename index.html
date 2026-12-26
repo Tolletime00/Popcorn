@@ -62,7 +62,7 @@ p,h1,h2,ol,ul{margin:0;padding:0}
 #view{position:relative;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 
 /* ---------- toolbar */
-#tabs{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);background:var(--bg)}
+#tabs{display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);background:var(--bg)}
 #tabs button{display:grid;justify-items:center;gap:2px;padding:8px 0 5px;font-size:11px;letter-spacing:.03em;color:var(--ink-3)}
 #tabs svg{display:block;width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 #tabs .f{fill:transparent;transition:fill .15s}
@@ -71,6 +71,7 @@ p,h1,h2,ol,ul{margin:0;padding:0}
 #tabs svg.bump{animation:bump .45s cubic-bezier(.3,1.6,.5,1)}
 @keyframes bump{40%{transform:scale(1.4)}}
 body[data-view=movie] #tabs,body[data-view=install] #tabs{display:none}
+@media (max-width:350px){#tabs button{font-size:10px;letter-spacing:.01em}}   /* five labels on the narrowest phone */
 
 /* ---------- shared pieces */
 .poster{display:block;flex:none;object-fit:cover;background:var(--fill);border-radius:4px}
@@ -153,6 +154,11 @@ button.sec[aria-expanded=false]{padding-bottom:14px}
 .fix .acts>*{height:40px;padding:0 16px;border-radius:20px;display:inline-grid;place-items:center;font-size:15px;font-weight:500;background:var(--bg);color:var(--ink);cursor:pointer}
 .fix .acts .go{background:var(--gold);color:#000}
 li.guess .mrow::after{content:'best guess';align-self:center;margin-left:auto;padding:2px 8px;border-radius:10px;background:var(--fill);font-size:12px;color:var(--ink-2);white-space:nowrap}
+
+/* ---------- Recent: every rating, the latest first */
+.recent .found{padding-top:16px;padding-bottom:4px}
+.recent .rt{justify-items:end}   /* the rating sits at the right edge, as in the other lists, however long the date under it */
+.recent .rt .w{white-space:nowrap;font-variant-numeric:lining-nums}
 
 /* ---------- Watchlist */
 .watch{min-height:100%}
@@ -287,6 +293,7 @@ li.guess .mrow::after{content:'best guess';align-self:center;margin-left:auto;pa
   <nav id="tabs" aria-label="Sections">
     <button type="button" data-tab="rate"><svg viewBox="0 0 26 26" aria-hidden="true"><path class="f" d="M13 3.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L13 18.4l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9z"/></svg><span>Rate</span></button>
     <button type="button" data-tab="log"><svg viewBox="0 0 26 26" aria-hidden="true"><path class="f" d="M13 7.2C11.2 5.9 8.6 5.3 4.6 5.3v14c4 0 6.6.6 8.4 1.9 1.8-1.3 4.4-1.9 8.4-1.9v-14c-4 0-6.6.6-8.4 1.9z"/><path d="M13 7.2v14"/></svg><span>Log</span></button>
+    <button type="button" data-tab="recent"><svg viewBox="0 0 26 26" aria-hidden="true"><circle class="f" cx="13" cy="13" r="9.3"/><path d="M13 7.9V13l3.6 2.2"/></svg><span>Recent</span></button>
     <button type="button" data-tab="watch"><svg viewBox="0 0 26 26" aria-hidden="true"><rect class="f" x="4" y="4" width="18" height="18" rx="4.5"/><path d="M8.6 13.3l3 3 6-6.6"/></svg><span>Watchlist</span></button>
     <button type="button" data-tab="rec"><svg viewBox="0 0 26 26" aria-hidden="true"><circle class="f" cx="7.6" cy="7.3" r="2.7"/><circle class="f" cx="13.8" cy="7.7" r="2.3"/><rect class="f" x="3.8" y="11.2" width="12.4" height="9.6" rx="2"/><path class="f" d="M16.2 14.6l5.6-2.7v8.2l-5.6-2.7z"/></svg><span>Recommend</span></button>
   </nav>
@@ -339,6 +346,8 @@ const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true })
 const sortKey = t => fold(t).replace(/^(the|a|an)\s+/, '');
 const dayFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 const niceDay = iso => { const d = new Date(iso); return isNaN(d) ? '' : dayFmt.format(d); };
+const monthDay = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+const shortDay = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.getFullYear() === new Date().getFullYear() ? monthDay.format(d) : dayFmt.format(d); };   // the year only when it isn't this one
 const localDay = iso => { const d = new Date(iso); if (isNaN(d)) return ''; const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 
 const ICON = {
@@ -397,7 +406,10 @@ const byId = id => ratings.find(r => r.id === id);
 const onWatch = id => watch.some(w => w.id === id);
 const watchSorted = () => [...watch].sort((a, b) => (b.year || 0) - (a.year || 0) || collator.compare(sortKey(a.title), sortKey(b.title)));
 const logSorted = list => [...list].sort((a, b) => b.rating - a.rating || (b.year || 0) - (a.year || 0) || collator.compare(sortKey(a.title), sortKey(b.title)));
-const latest = () => ratings.reduce((a, r) => (!a || (r.at || '') > (a.at || '') ? r : a), null);
+// Every rating, the one made last first. Ratings with the same moment (a restored backup knows only the day) stay in the order they are stored; one with no date goes last.
+const whenOf = r => { const t = Date.parse(r.at); return Number.isFinite(t) ? t : -Infinity; };
+const recentSorted = () => ratings.map((r, i) => ({ r, t: whenOf(r), i })).sort((a, b) => (a.t === b.t ? 0 : a.t < b.t ? 1 : -1) || a.i - b.i).map(x => x.r);
+const latest = () => recentSorted()[0] || null;   // the Rate tab's "Last movie seen" is always the top of the Recent tab
 const sorted = list => [...list].sort((a, b) => b.rating - a.rating || collator.compare(sortKey(a.title), sortKey(b.title)) || (a.year || 0) - (b.year || 0));
 
 /* ================================================================== the movie database (TMDB) */
@@ -473,7 +485,7 @@ async function backfill() {
   } finally { backfilling = false; }
   // show the new posters, unless that would interrupt typing or an open sheet
   const busy = sheets.classList.contains('open') || /^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '');
-  if (filled && !busy && ['rate', 'log', 'watch'].includes(document.body.dataset.view)) { top().scroll = viewEl.scrollTop; render(); }
+  if (filled && !busy && ['rate', 'log', 'recent', 'watch'].includes(document.body.dataset.view)) { top().scroll = viewEl.scrollTop; render(); }
 }
 
 /* ================================================================== posters */
@@ -492,21 +504,21 @@ document.addEventListener('error', e => {
   el.replaceWith(s);
 }, true);
 
-function rowHTML(m, { size = 'm', word = false, genre = false } = {}) {
+function rowHTML(m, { size = 'm', word = false, genre = false, under = '', note = '' } = {}) {
   const r = m.rating;
-  const g = genre && m.genres && m.genres.length ? `<span class="g">${esc(m.genres.slice(0, 3).join(', '))}</span>` : '';
+  const g = note ? `<span class="g">${esc(note)}</span>` : genre && m.genres && m.genres.length ? `<span class="g">${esc(m.genres.slice(0, 3).join(', '))}</span>` : '';
   return `<button type="button" class="mrow" data-id="${esc(m.id)}">
     ${poster(m.poster, m.title, size)}
     <span class="tx"><span class="t">${esc(m.title)}</span>${m.year ? `<span class="y">${esc(m.year)}</span>` : ''}${g}</span>
-    ${r ? `<span class="rt r${r}">${chipHTML(r)}${word ? `<span class="w">${esc(nameOf(r))}</span>` : ''}</span>` : m.onList ? `<span class="ck" title="On your watchlist">${ICON.check}</span>` : ''}
+    ${r ? `<span class="rt r${r}">${chipHTML(r)}${under ? `<span class="w">${esc(under)}</span>` : word ? `<span class="w">${esc(nameOf(r))}</span>` : ''}</span>` : m.onList ? `<span class="ck" title="On your watchlist">${ICON.check}</span>` : ''}
   </button>`;
 }
 
 /* ================================================================== navigation
-   Three tab homes plus a small stack of pages on top. Pages use browser history so the
+   The tab homes plus a small stack of pages on top. Pages use browser history so the
    iPhone back-swipe works. */
 const viewEl = $('#view');
-const homes = { rate: { name: 'rate' }, log: { name: 'log', q: '' }, watch: { name: 'watch' }, rec: { name: 'rec' } };
+const homes = { rate: { name: 'rate' }, log: { name: 'log', q: '' }, recent: { name: 'recent' }, watch: { name: 'watch' }, rec: { name: 'rec' } };
 const state = { tab: 'rate', stack: [] };
 const top = () => state.stack[state.stack.length - 1] || homes[state.tab];
 
@@ -1064,7 +1076,7 @@ const VIEWS = {
       if (!rec.full) page.details.then(() => applyDetails(m.id, page.got));
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
       const rating = value;
-      const dest = page.from === 'watch' ? 'watch' : page.from === 'log' && state.tab === 'log' ? 'log' : 'rate';
+      const dest = page.from === 'watch' ? 'watch' : page.from === 'log' && (state.tab === 'log' || state.tab === 'recent') ? state.tab : 'rate';
       homes.rate.scroll = 0;
       goHome(dest);
       $('#said').textContent = `Logged ${rec.title} as ${chipOf(rating)}, ${nameOf(rating)}.`;
@@ -1126,6 +1138,22 @@ const VIEWS = {
       if (!b) return;
       const m = ratings.find(x => String(x.id) === b.dataset.id);
       if (m) go({ name: 'movie', movie: m, from: 'log' });
+    });
+  },
+
+  /* ---------------- Recent: every rating in the order it was made, the last one on top */
+  recent() {
+    const list = recentSorted();
+    viewEl.innerHTML = `<section class="recent">${list.length
+      ? `<p class="found">${plural(list.length, 'movie', 'movies')} rated${list.length > 1 ? ', latest first' : ''}</p>
+        <ul class="list tight" id="recent">${list.map(m => `<li>${rowHTML(m, { size: 's', under: shortDay(m.at), note: m.guess ? 'best guess' : '' })}</li>`).join('')}</ul>`
+      : '<p class="note">No ratings yet. Rate a movie and it lands here.</p>'}</section>`;
+    const ul = $('#recent');
+    if (ul) ul.addEventListener('click', e => {
+      const b = e.target.closest('.mrow');
+      if (!b) return;
+      const m = ratings.find(x => String(x.id) === b.dataset.id);
+      if (m) go({ name: 'movie', movie: m, from: 'log' });   // as from the Log: changing the rating here keeps the day it was first rated
     });
   },
 
