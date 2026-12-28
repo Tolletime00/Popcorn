@@ -217,6 +217,14 @@ body[data-view=edit] #tabs,body[data-view=track] #tabs,body[data-view=install] #
 .exc .l3 .num{height:40px;font-size:17px}
 .exc .l3.tm{grid-template-columns:44px minmax(0,1fr);min-height:52px}
 .exc .l3 .tx{font-size:14px;color:var(--ink-3)}
+.exc .l4{display:grid;grid-template-columns:44px minmax(0,1fr) 16px;align-items:center;gap:10px;width:100%;min-height:40px;padding:2px 2px 2px 2px;border-radius:10px}   /* the rest for this exercise: tap to give it times of its own */
+.exc .l4:active{background:var(--fill)}
+.exc .l4 .lb{font-size:14px;color:var(--ink-2)}
+.exc .l4 .v{font-size:14px;line-height:1.3;color:var(--ink-3);font-variant-numeric:tabular-nums lining-nums}
+.exc .l4 .v b{font-weight:400;color:var(--ink)}   /* a time of the exercise's own; the grey ones are the routine's */
+.exc .l4 svg{width:16px;height:16px;color:var(--ink-3)}
+.sheet .rests{display:grid;gap:8px;padding:10px 24px 2px}
+@media (max-width:350px){.sheet .rr .lb{flex-basis:100%}}   /* on a narrow phone both labels sit above their boxes, not one beside and one above */
 .addex{display:block;width:100%;padding:16px 20px 24px;font-size:17px;color:var(--ink-2);text-align:left}
 .addex b{font-weight:400;color:var(--ink)}
 
@@ -535,8 +543,8 @@ function workoutsCSV() {
 }
 function routinesCSV() {
   const rows = [];
-  for (const r of sortedRoutines()) r.exercises.forEach((e, i) => rows.push([r.name, i + 1, e.name, e.sets, e.timed ? '' : e.reps ? repsText(e).replace('–', '-') : '', pairedWithNext(r.exercises, i) ? 'with next' : '', e.timed ? 'time' : 'weight', restSecs(r.restSets) ?? '', restSecs(r.restEx) ?? '']));
-  return csvOf(['Routine', 'Order', 'Exercise', 'Sets', 'Reps', 'Superset', 'Type', 'Rest Between Sets (sec)', 'Rest Between Exercises (sec)'], rows);
+  for (const r of sortedRoutines()) r.exercises.forEach((e, i) => rows.push([r.name, i + 1, e.name, e.sets, e.timed ? '' : e.reps ? repsText(e).replace('–', '-') : '', pairedWithNext(r.exercises, i) ? 'with next' : '', e.timed ? 'time' : 'weight', restSecs(r.restSets) ?? '', restSecs(r.restEx) ?? '', restSecs(e.restSets) ?? '', restSecs(e.restAfter) ?? '']));
+  return csvOf(['Routine', 'Order', 'Exercise', 'Sets', 'Reps', 'Superset', 'Type', 'Rest Between Sets (sec)', 'Rest Between Exercises (sec)', 'Own Rest Between Sets (sec)', 'Own Rest After (sec)'], rows);
 }
 async function backup() {
   const files = [];
@@ -577,6 +585,7 @@ function readBackup(text) {
   const iD = col(['date', 'day']), iT = col(['time']), iU = col(['unit', 'units']), iMin = col(['workoutminutes', 'minutes']), iO = col(['order', 'position']), iSets = col(['sets']), iSS = col(['superset', 'supersetwithnext', 'pair']);
   const iDur = col(['duration', 'settime', 'elapsed']), iTy = col(['type', 'mode', 'tracks', 'timed']);
   const iRS = col(['restbetweensetssec', 'restbetweensets', 'restsets']), iRX = col(['restbetweenexercisessec', 'restbetweenexercises', 'restexercises']);
+  const iOS = col(['ownrestbetweensetssec', 'ownrestbetweensets']), iOA = col(['ownrestaftersec', 'ownrestafter']);   // an exercise's own rest times
   const restCell = v => { const t = String(v ?? '').trim(); return restSecs(t.includes(':') ? parseTime(t) : t); };   // seconds, or a time like 1:30
   if (iRo < 0 || iEx < 0) return null;
   if (iD >= 0 && iSet >= 0 && iRe >= 0) {   // workouts: one row per set
@@ -609,13 +618,13 @@ function readBackup(text) {
     if (iRX >= 0 && g.restEx == null) g.restEx = restCell(r[iRX]);
     const timed = (iTy >= 0 && /time|yes|true/i.test(String(r[iTy] ?? ''))) || (iRe >= 0 && /^time/i.test(String(r[iRe] ?? '').trim()));
     const rr = iRe >= 0 && !timed ? parseReps(r[iRe]) : { reps: null, repsHigh: null };
-    map.get(fold(name)).rows.push({ order: iO >= 0 ? num(r[iO]) ?? 1e9 : map.get(fold(name)).rows.length, name: ex, sets: Math.min(MAX_SETS, Math.max(1, Math.round(iSets >= 0 ? num(r[iSets]) ?? 3 : 3))), reps: rr.reps, repsHigh: rr.repsHigh, timed, pair: iSS >= 0 && /next|yes|true|1|a/i.test(String(r[iSS] ?? '').trim()) });
+    map.get(fold(name)).rows.push({ order: iO >= 0 ? num(r[iO]) ?? 1e9 : map.get(fold(name)).rows.length, name: ex, sets: Math.min(MAX_SETS, Math.max(1, Math.round(iSets >= 0 ? num(r[iSets]) ?? 3 : 3))), reps: rr.reps, repsHigh: rr.repsHigh, timed, pair: iSS >= 0 && /next|yes|true|1|a/i.test(String(r[iSS] ?? '').trim()), restSets: iOS >= 0 ? restCell(r[iOS]) : null, restAfter: iOA >= 0 ? restCell(r[iOA]) : null });
   }
   return { kind: 'routines', items: [...map.values()].map(g => {
-    const exercises = g.rows.sort((a, b) => a.order - b.order).map(x => ({ id: 'e' + uid(), name: x.name, sets: x.sets, reps: x.reps, repsHigh: x.repsHigh, ...(x.timed ? { timed: true } : {}), supersetWith: null, pair: x.pair }));
+    const exercises = g.rows.sort((a, b) => a.order - b.order).map(x => ({ id: 'e' + uid(), name: x.name, sets: x.sets, reps: x.reps, repsHigh: x.repsHigh, ...(x.timed ? { timed: true } : {}), ...(x.restSets ? { restSets: x.restSets } : {}), ...(x.restAfter ? { restAfter: x.restAfter } : {}), supersetWith: null, pair: x.pair }));
     exercises.forEach((e, i) => { if (e.pair && exercises[i + 1]) e.supersetWith = exercises[i + 1].id; delete e.pair; });
     tidyPairs(exercises);   // at most three to a superset
-    return { id: 'r' + uid(), name: g.name, created: new Date().toISOString(), updated: new Date().toISOString(), exercises, restSets: g.restSets, restEx: g.restEx, ...(iRS >= 0 || iRX >= 0 ? { hasRest: true } : {}) };
+    return { id: 'r' + uid(), name: g.name, created: new Date().toISOString(), updated: new Date().toISOString(), exercises, restSets: g.restSets, restEx: g.restEx, ...(iRS >= 0 || iRX >= 0 ? { hasRest: true } : {}), ...(iOS >= 0 || iOA >= 0 ? { hasOwnRest: true } : {}) };
   }) };
 }
 async function restore(fileList) {
@@ -628,8 +637,9 @@ async function restore(fileList) {
       for (const w of job.items) { if (workouts.some(x => x.started === w.started && fold(x.name) === fold(w.name))) continue; const r = routines.find(x => fold(x.name) === fold(w.name)); if (r) w.routineId = r.id; workouts.push(w); addedW++; }
     } else {
       for (const r of job.items) {
-        const rest = r.hasRest; delete r.hasRest;   // a backup from before rest times says nothing about them: the ones set here are kept
+        const rest = r.hasRest, ownRest = r.hasOwnRest; delete r.hasRest; delete r.hasOwnRest;   // a backup from before rest times says nothing about them: the ones set here are kept
         const old = routines.find(x => fold(x.name) === fold(r.name));
+        if (old && !ownRest) for (const e of r.exercises) { const was = old.exercises.find(x => fold(x.name) === fold(e.name)); if (was) for (const k of ['restSets', 'restAfter']) if (restSecs(was[k])) e[k] = restSecs(was[k]); }   // … exercise by exercise too
         if (old) { old.exercises = r.exercises; old.updated = r.updated; if (rest) { old.restSets = r.restSets; old.restEx = r.restEx; } } else routines.push(r);
         addedR++;
       }
@@ -672,7 +682,8 @@ function startWorkout(r) {
     exercises: r.exercises.map(e => {
       const last = lastSets(e.name);
       const n = Math.max(1, e.sets || 1), timed = !!e.timed;
-      return { name: e.name, timed, target: { sets: n, reps: e.reps ?? null, repsHigh: e.repsHigh ?? null, timed }, sets: Array.from({ length: n }, (_, i) => {
+      const own = { sets: restSecs(e.restSets), after: restSecs(e.restAfter) };
+      return { name: e.name, timed, ...(own.sets || own.after ? { rest: own } : {}), target: { sets: n, reps: e.reps ?? null, repsHigh: e.repsHigh ?? null, timed }, sets: Array.from({ length: n }, (_, i) => {
         const l = last[Math.min(i, last.length - 1)] || null;   // last time's numbers, if they were the same kind
         if (timed) return { min: '', sec: '', done: false, last: l && l.secs != null ? { secs: l.secs } : null };
         return { weight: '', reps: '', unit: (l && l.reps != null && l.unit) || settings.unit, done: false, last: l && l.reps != null ? l : null };
@@ -690,18 +701,19 @@ function setValues(s, e) {   // what a set counts as, given what was typed and w
   const reps = num(s.reps) ?? (s.last ? s.last.reps : null) ?? e.target.reps ?? null;
   return { weight: w, reps: reps == null ? null : Math.round(reps), unit };
 }
-// How long to rest after the set just logged, in seconds: the routine's time between sets while that exercise (or its superset) has more to do,
-// its time between exercises once that one is finished and another is still to come. Null where the routine sets no time: the timer then counts up.
+// How long to rest after the set just logged, in seconds: the time between sets while that exercise (or its superset) has more to do,
+// the time after it once it is finished and another exercise is still to come. An exercise's own time comes before the routine's;
+// a superset rests for the longest time set on any of its exercises. Null where no time is set: the timer then counts up.
 function plannedRest(ei, si) {
-  const r = active.rest;
-  if (!r) return null;
+  const r = active.rest || {};
   const g = (active.groups || []).find(x => x.includes(ei)) || [ei];
+  const own = k => g.reduce((most, i) => { const v = restSecs((active.exercises[i].rest || {})[k]); return v != null && (most == null || v > most) ? v : most; }, null);
   const open = i => active.exercises[i].sets.some(s => !s.done);
   if (g.some(open)) {
     if (g.some(i => { const s = active.exercises[i].sets[si]; return i !== ei && s && !s.done; })) return null;   // part-way through a superset's round: on to the next exercise, no rest yet
-    return r.sets || null;
+    return own('sets') ?? restSecs(r.sets);
   }
-  return active.exercises.some((e, i) => !g.includes(i) && open(i)) ? r.ex || null : null;
+  return active.exercises.some((e, i) => !g.includes(i) && open(i)) ? own('after') ?? restSecs(r.ex) : null;
 }
 async function finishWorkout() {
   const per = active.exercises.map((e, i) => ({ i, name: e.name, ...(e.timed ? { timed: true } : {}), sets: e.sets.filter(s => s.done || (e.timed ? typedTime(s) != null : String(s.reps).trim() !== '')).map(s => setValues(s, e)).filter(s => e.timed ? s.secs != null : s.reps != null) }));
@@ -984,38 +996,58 @@ const VIEWS = {
   edit(page) {
     const r = routineById(page.id);
     if (!r) { back(); return; }
-    const restRow = (key, label) => { const t = restSecs(r[key]); return `<div class="rr" data-rest="${key}"><span class="lb">${label}</span><span class="tb"><input class="num" type="text" inputmode="numeric" maxlength="3" data-part="min" value="${t && t >= 60 ? Math.floor(t / 60) : ''}" placeholder="0" aria-label="${label}, minutes"><span class="ul">min</span><input class="num" type="text" inputmode="numeric" maxlength="4" data-part="sec" value="${t && t % 60 ? t % 60 : ''}" placeholder="0" aria-label="${label}, seconds"><span class="ul">sec</span></span></div>`; };
+    // A rest time's two boxes. usual: the time that applies while these are empty (the routine's, for an exercise), shown in grey.
+    const restRow = (key, label, value, usual) => { const t = restSecs(value), u = t ? 0 : restSecs(usual) || 0; return `<div class="rr" data-rest="${key}"${restSecs(usual) ? ` data-usual="${restSecs(usual)}"` : ''}><span class="lb">${label}</span><span class="tb"><input class="num" type="text" inputmode="numeric" maxlength="3" data-part="min" value="${t && t >= 60 ? Math.floor(t / 60) : ''}" placeholder="${Math.floor(u / 60)}" aria-label="${label}, minutes"><span class="ul">min</span><input class="num" type="text" inputmode="numeric" maxlength="4" data-part="sec" value="${t && t % 60 ? t % 60 : ''}" placeholder="${u % 60}" aria-label="${label}, seconds"><span class="ul">sec</span></span></div>`; };
+    // The rest that applies to an exercise, in words: its own times in ink, the routine's in grey. The last exercise has nothing after it.
+    const restText = (e, i) => {
+      const last = i === r.exercises.length - 1;
+      const part = (own, usual, word) => restSecs(own) ? `<b>${fmtTime(restSecs(own))} ${word}</b>` : restSecs(usual) ? `${fmtTime(restSecs(usual))} ${word}` : '';
+      return [part(e.restSets, r.restSets, 'between sets'), last ? '' : part(e.restAfter, r.restEx, 'after')].filter(Boolean).join(' · ') || '–';
+    };
     const row = (e, i) => { const head = pairedWithNext(r.exercises, i) && !pairedWithPrev(r.exercises, i); return `<li class="exc${head ? ' pair-a' : pairedWithPrev(r.exercises, i) ? ' pair-b' : ''}" data-i="${i}">
       ${head ? `<span class="pairtag">Superset${groupAt(r.exercises, i).length > 2 ? ' of three' : ''}</span>` : ''}
       <div class="l1"><input class="field" type="text" list="exnames" value="${esc(e.name)}" placeholder="Exercise" autocapitalize="words" autocorrect="off" enterkeyhint="done" data-k="name" aria-label="Exercise ${i + 1}"><button type="button" class="icon-btn" data-opt aria-label="Options for exercise ${i + 1}">${ICON.more}</button></div>
       <div class="l2"><label>Sets</label><div class="slider" data-sets style="--p:${(Math.min(MAX_SETS, Math.max(1, e.sets)) - 1) / (MAX_SETS - 1)}"><div class="rail"><div class="fill"></div></div><div class="ticks">${'<i></i>'.repeat(MAX_SETS)}</div><div class="thumb">${Math.min(MAX_SETS, Math.max(1, e.sets))}</div><input type="range" min="1" max="${MAX_SETS}" step="1" value="${Math.min(MAX_SETS, Math.max(1, e.sets))}" data-k="sets" aria-label="Sets for exercise ${i + 1}"></div></div>
       ${e.timed ? '<div class="l3 tm"><label>Time</label><span class="tx">Minutes and seconds are recorded for each set</span></div>'
         : `<div class="l3"><label for="r${i}">Reps</label><input class="num" id="r${i}" type="text" inputmode="numeric" value="${esc(e.reps ?? '')}" placeholder="–" data-k="reps" aria-label="Reps, or the low end of a range"><span class="to">to</span><input class="num" type="text" inputmode="numeric" value="${esc(e.repsHigh ?? '')}" placeholder="–" data-k="repsHigh" aria-label="High end of the rep range, optional"><span class="hint">optional</span></div>`}
+      <button type="button" class="l4" data-xrest aria-label="Rest for exercise ${i + 1}"><span class="lb">Rest</span><span class="v">${restText(e, i)}</span>${ICON.fwd}</button>
     </li>`; };
     viewEl.innerHTML = `<section class="editor">
       <header class="bar"><button type="button" class="icon-btn" id="back" aria-label="Back">${ICON.back}</button><h2 id="ttl">${esc(r.name || 'New routine')}</h2><button type="button" class="icon-btn" id="more" aria-label="Routine options">${ICON.more}</button></header>
       <div class="name"><input class="field" id="rn" type="text" value="${esc(r.name)}" placeholder="Routine name" autocapitalize="words" enterkeyhint="done" aria-label="Routine name"></div>
-      <div class="rests" id="rests">${restRow('restSets', 'Rest between sets')}${restRow('restEx', 'Rest between exercises')}</div>
+      <div class="rests" id="rests">${restRow('restSets', 'Rest between sets', r.restSets)}${restRow('restEx', 'Rest between exercises', r.restEx)}</div>
       <div><ul id="exs">${r.exercises.map(row).join('')}</ul><button type="button" class="addex" id="addex"><b>+ Add exercise</b></button></div>
     </section>`;
     let timer;
     const save = () => { clearTimeout(timer); timer = setTimeout(() => { r.updated = new Date().toISOString(); saveRoutines(1); }, 250); };
     $('#rn').addEventListener('input', e => { r.name = e.target.value; $('#ttl').textContent = r.name.trim() || 'New routine'; save(); });
-    // The rest times: minutes and seconds, either or both. Left empty, the workout's rest timer simply counts up.
-    const rests = $('#rests');
-    rests.addEventListener('input', e => {
-      const rr = e.target.closest('.rr'); if (!rr) return;
-      const m = num($('[data-part=min]', rr).value), sec = num($('[data-part=sec]', rr).value);
-      r[rr.dataset.rest] = restSecs((m > 0 ? m : 0) * 60 + (sec > 0 ? sec : 0));
-      save();
-    });
-    rests.addEventListener('focusout', e => {   // on leaving a rest time it is tidied: 90 sec reads 1 min 30 sec
-      const rr = e.target.closest('.rr'); if (!rr || rr.contains(e.relatedTarget)) return;
-      const t = restSecs(r[rr.dataset.rest]);
-      $('[data-part=min]', rr).value = t && t >= 60 ? Math.floor(t / 60) : ''; $('[data-part=sec]', rr).value = t && t % 60 ? t % 60 : '';
-    });
-    rests.addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
+    // The rest times: minutes and seconds, either or both. The routine's are for every exercise that has none of its own;
+    // with none at all, the workout's rest timer simply counts up. boxes: where the rows are; into: the routine or the exercise they belong to.
+    const bindRests = (boxes, into, changed) => {
+      boxes.addEventListener('input', e => {
+        const rr = e.target.closest('.rr'); if (!rr) return;
+        const m = num($('[data-part=min]', rr).value), sec = num($('[data-part=sec]', rr).value);
+        const t = into[rr.dataset.rest] = restSecs((m > 0 ? m : 0) * 60 + (sec > 0 ? sec : 0)), u = t ? 0 : +rr.dataset.usual || 0;
+        $('[data-part=min]', rr).placeholder = Math.floor(u / 60); $('[data-part=sec]', rr).placeholder = u % 60;   // the grey time shows only while both boxes are empty
+        save(); changed();
+      });
+      boxes.addEventListener('focusout', e => {   // on leaving a rest time it is tidied: 90 sec reads 1 min 30 sec
+        const rr = e.target.closest('.rr'); if (!rr || rr.contains(e.relatedTarget)) return;
+        const t = restSecs(into[rr.dataset.rest]);
+        $('[data-part=min]', rr).value = t && t >= 60 ? Math.floor(t / 60) : ''; $('[data-part=sec]', rr).value = t && t % 60 ? t % 60 : '';
+      });
+      boxes.addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
+    };
     const exs = $('#exs');
+    const paintRests = () => { for (const li of $$('.exc', exs)) { const i = +li.dataset.i; $('.l4 .v', li).innerHTML = restText(r.exercises[i], i); } };   // each exercise's Rest line follows what was just typed
+    bindRests($('#rests'), r, paintRests);
+    // An exercise's own rest times, for when it needs longer or shorter than the rest of the routine.
+    const restSheet = i => {
+      const ex = r.exercises[i], last = i === r.exercises.length - 1;
+      openSheet(`${head(`Rest for ${ex.name.trim() || `exercise ${i + 1}`}`)}
+        <div class="rests" id="xrests">${restRow('restSets', 'Between sets', ex.restSets, r.restSets)}${last ? '' : restRow('restAfter', 'After the last set', ex.restAfter, r.restEx)}</div>
+        <p class="foot">Just for this exercise. A time left empty follows the routine’s, shown in grey.${last ? ' It is the last exercise, so there is no rest after it.' : ''}</p>`, el => bindRests($('#xrests', el), ex, paintRests));
+    };
     exs.addEventListener('input', e => {
       const inp = e.target.closest('input[data-k]'); if (!inp) return;
       const ex = r.exercises[+inp.closest('.exc').dataset.i];
@@ -1047,6 +1079,8 @@ const VIEWS = {
     exs.addEventListener('pointerup', endDrag); exs.addEventListener('pointercancel', endDrag);
     const repaint = () => { page.scroll = viewEl.scrollTop; exs.innerHTML = r.exercises.map(row).join(''); viewEl.scrollTop = page.scroll; };
     exs.addEventListener('click', e => {
+      const xr = e.target.closest('[data-xrest]');
+      if (xr) { restSheet(+xr.closest('.exc').dataset.i); return; }
       const b = e.target.closest('[data-opt]'); if (!b) return;
       const i = +b.closest('.exc').dataset.i, ex = r.exercises[i];
       const g = groupAt(r.exercises, i), inSet = g.length > 1, lastI = g[g.length - 1];
