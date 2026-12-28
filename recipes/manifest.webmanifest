@@ -1,0 +1,13 @@
+{
+  "name": "Recipes",
+  "short_name": "Recipes",
+  "description": "Your own cookbook: recipes grouped by section, each with a picture, a table of ingredients, numbered steps and notes.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "icons": [
+    { "src": "apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
