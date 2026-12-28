@@ -129,14 +129,25 @@ body[data-view=edit] #tabs,body[data-view=track] #tabs,body[data-view=install] #
 
 /* ---------- the workout itself */
 .track{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
-.track .bar{grid-template-columns:minmax(44px,1fr) minmax(0,auto) minmax(44px,1fr);min-height:56px}
+.track .bar{grid-template-columns:minmax(58px,1fr) minmax(0,auto) minmax(58px,1fr);min-height:56px}
 .track .bar .icon-btn{justify-self:start}
-.track .bar h2{color:var(--ink);font-size:17px;font-weight:500;line-height:1.2}
+.track .bar h2{max-width:100%;color:var(--ink);font-size:17px;font-weight:500;line-height:1.2}   /* a long name is cut short with dots, clear of the timer */
 .track .ttl{display:grid;justify-items:center;min-width:0;text-align:center}
 .track .ttl .sub{font-size:12px;line-height:1.2;color:var(--ink-3);font-variant-numeric:tabular-nums lining-nums}
 .track .rest{justify-self:end;display:grid;justify-items:center;padding:0 10px}
 .track .rest .t{font-size:18px;line-height:1.2;font-weight:500;font-variant-numeric:tabular-nums lining-nums}
 .track .rest .l{font-size:11px;line-height:1.2;color:var(--ink-3);letter-spacing:.04em}
+.track .rest{position:relative;isolation:isolate}
+.track .rest.down,.track .rest.go{min-width:58px}
+.track .rest::before{content:'';position:absolute;z-index:-1;inset:-5px 0;border-radius:14px;background:var(--acc);opacity:0}
+.track .rest .b{position:absolute;left:8px;right:8px;bottom:-5px;height:3px;border-radius:1.5px;background:var(--line);overflow:hidden;visibility:hidden}
+.track .rest .b i{display:block;height:100%;background:var(--acc);transform-origin:0 50%;transition:transform 1s linear}
+.track .rest.down .b{visibility:visible}   /* a rest time set in the routine: it counts down, and the line under it runs out */
+.track .rest.go::before{opacity:1}          /* the rest is over */
+.track .rest.go .t{color:#000}
+.track .rest.go .l{color:rgba(0,0,0,.62)}
+.track .rest.ping{animation:rest-go .5s cubic-bezier(.2,1.6,.4,1)}
+@keyframes rest-go{from{transform:scale(.8)}}
 .track .scroll{overflow-y:auto;overscroll-behavior:contain;padding-bottom:12px}
 .ex{padding:14px 20px 6px}
 .ex+.ex{border-top:1px solid var(--line)}
@@ -183,9 +194,15 @@ body[data-view=edit] #tabs,body[data-view=track] #tabs,body[data-view=install] #
 .routines{min-height:100%;display:grid;grid-template-rows:auto minmax(0,1fr)}
 .routines .top{padding:34px 24px 10px}
 .routines .dock{padding-bottom:12px}
-.editor{min-height:100%;display:grid;grid-template-rows:auto auto minmax(0,1fr)}
+.editor{min-height:100%;display:grid;grid-template-rows:auto auto auto minmax(0,1fr)}
 .editor .name{padding:4px 20px 18px}
 .editor .name input{height:54px;border-radius:16px;font-size:22px;font-weight:300;padding:0 18px}
+.editor .rests{display:grid;gap:8px;padding:0 20px 16px}   /* how long to rest: between sets, and between one exercise and the next */
+.rr{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;padding-left:2px}
+.rr .lb{font-size:15px;color:var(--ink-2)}
+.rr .tb{display:grid;grid-template-columns:54px auto 54px auto;align-items:center;gap:6px}
+.rr .num{height:40px;font-size:17px}
+.rr .ul{font-size:13px;color:var(--ink-3);padding-right:2px}
 .exc{padding:10px 20px}
 .exc+.exc{border-top:1px solid var(--line)}
 .exc.pair-a,.exc.pair-b{box-shadow:inset 3px 0 0 var(--acc)}
@@ -358,6 +375,8 @@ const targetText = t => t.timed ? `${t.sets} × time` : `${t.sets} × ${repsText
 const fmtTime = secs => { if (secs == null) return ''; secs = Math.max(0, Math.round(secs)); const p = n => String(n).padStart(2, '0'); const h = Math.floor(secs / 3600), m = Math.floor(secs % 3600 / 60), s = secs % 60; return h ? `${h}:${p(m)}:${p(s)}` : `${m}:${p(s)}`; };
 const parseTime = v => { const t = String(v ?? '').trim(); if (!t || !/^\d+(\.\d+)?(:\d+(\.\d+)?){0,2}$/.test(t)) return null; const n = t.split(':').map(Number); const secs = n.length === 3 ? n[0] * 3600 + n[1] * 60 + n[2] : n.length === 2 ? n[0] * 60 + n[1] : n[0]; return secs > 0 ? Math.round(secs) : null; };
 const typedTime = s => String(s.min ?? '').trim() !== '' || String(s.sec ?? '').trim() !== '' ? Math.round((num(s.min) || 0) * 60 + (num(s.sec) || 0)) : null;   // what was typed into a set's min and sec boxes, or null
+// A routine can say how long to rest between sets, and between one exercise and the next. Kept in seconds; nothing set means no countdown.
+const restSecs = v => { const n = Math.round(num(v) ?? 0); return n > 0 ? Math.min(n, 3600) : null; };
 const parseReps = v => { const m = String(v ?? '').trim().match(/^(\d+)\s*(?:[-–to]+\s*(\d+))?$/i); if (!m) return { reps: null, repsHigh: null }; const lo = +m[1], hi = m[2] ? +m[2] : null; return { reps: lo || null, repsHigh: hi && hi > lo ? hi : null }; };
 function ago(iso) {
   if (!iso) return 'Never done';
@@ -516,8 +535,8 @@ function workoutsCSV() {
 }
 function routinesCSV() {
   const rows = [];
-  for (const r of sortedRoutines()) r.exercises.forEach((e, i) => rows.push([r.name, i + 1, e.name, e.sets, e.timed ? '' : e.reps ? repsText(e).replace('–', '-') : '', pairedWithNext(r.exercises, i) ? 'with next' : '', e.timed ? 'time' : 'weight']));
-  return csvOf(['Routine', 'Order', 'Exercise', 'Sets', 'Reps', 'Superset', 'Type'], rows);
+  for (const r of sortedRoutines()) r.exercises.forEach((e, i) => rows.push([r.name, i + 1, e.name, e.sets, e.timed ? '' : e.reps ? repsText(e).replace('–', '-') : '', pairedWithNext(r.exercises, i) ? 'with next' : '', e.timed ? 'time' : 'weight', restSecs(r.restSets) ?? '', restSecs(r.restEx) ?? '']));
+  return csvOf(['Routine', 'Order', 'Exercise', 'Sets', 'Reps', 'Superset', 'Type', 'Rest Between Sets (sec)', 'Rest Between Exercises (sec)'], rows);
 }
 async function backup() {
   const files = [];
@@ -557,6 +576,8 @@ function readBackup(text) {
   const iRo = col(['routine', 'workout', 'name']), iEx = col(['exercise']), iSet = col(['set', 'setnumber']), iW = col(['weight', 'weightlb', 'weightkg']), iRe = col(['reps', 'rep']);
   const iD = col(['date', 'day']), iT = col(['time']), iU = col(['unit', 'units']), iMin = col(['workoutminutes', 'minutes']), iO = col(['order', 'position']), iSets = col(['sets']), iSS = col(['superset', 'supersetwithnext', 'pair']);
   const iDur = col(['duration', 'settime', 'elapsed']), iTy = col(['type', 'mode', 'tracks', 'timed']);
+  const iRS = col(['restbetweensetssec', 'restbetweensets', 'restsets']), iRX = col(['restbetweenexercisessec', 'restbetweenexercises', 'restexercises']);
+  const restCell = v => { const t = String(v ?? '').trim(); return restSecs(t.includes(':') ? parseTime(t) : t); };   // seconds, or a time like 1:30
   if (iRo < 0 || iEx < 0) return null;
   if (iD >= 0 && iSet >= 0 && iRe >= 0) {   // workouts: one row per set
     const map = new Map();
@@ -582,7 +603,10 @@ function readBackup(text) {
   for (const r of body) {
     const name = String(r[iRo] ?? '').trim(), ex = String(r[iEx] ?? '').trim();
     if (!name || !ex) continue;
-    if (!map.has(fold(name))) map.set(fold(name), { name, rows: [] });
+    if (!map.has(fold(name))) map.set(fold(name), { name, rows: [], restSets: null, restEx: null });
+    const g = map.get(fold(name));   // a routine's rest times are written on each of its rows: the first one that has them is read
+    if (iRS >= 0 && g.restSets == null) g.restSets = restCell(r[iRS]);
+    if (iRX >= 0 && g.restEx == null) g.restEx = restCell(r[iRX]);
     const timed = (iTy >= 0 && /time|yes|true/i.test(String(r[iTy] ?? ''))) || (iRe >= 0 && /^time/i.test(String(r[iRe] ?? '').trim()));
     const rr = iRe >= 0 && !timed ? parseReps(r[iRe]) : { reps: null, repsHigh: null };
     map.get(fold(name)).rows.push({ order: iO >= 0 ? num(r[iO]) ?? 1e9 : map.get(fold(name)).rows.length, name: ex, sets: Math.min(MAX_SETS, Math.max(1, Math.round(iSets >= 0 ? num(r[iSets]) ?? 3 : 3))), reps: rr.reps, repsHigh: rr.repsHigh, timed, pair: iSS >= 0 && /next|yes|true|1|a/i.test(String(r[iSS] ?? '').trim()) });
@@ -591,7 +615,7 @@ function readBackup(text) {
     const exercises = g.rows.sort((a, b) => a.order - b.order).map(x => ({ id: 'e' + uid(), name: x.name, sets: x.sets, reps: x.reps, repsHigh: x.repsHigh, ...(x.timed ? { timed: true } : {}), supersetWith: null, pair: x.pair }));
     exercises.forEach((e, i) => { if (e.pair && exercises[i + 1]) e.supersetWith = exercises[i + 1].id; delete e.pair; });
     tidyPairs(exercises);   // at most three to a superset
-    return { id: 'r' + uid(), name: g.name, created: new Date().toISOString(), updated: new Date().toISOString(), exercises };
+    return { id: 'r' + uid(), name: g.name, created: new Date().toISOString(), updated: new Date().toISOString(), exercises, restSets: g.restSets, restEx: g.restEx, ...(iRS >= 0 || iRX >= 0 ? { hasRest: true } : {}) };
   }) };
 }
 async function restore(fileList) {
@@ -603,7 +627,12 @@ async function restore(fileList) {
     if (job.kind === 'workouts') {
       for (const w of job.items) { if (workouts.some(x => x.started === w.started && fold(x.name) === fold(w.name))) continue; const r = routines.find(x => fold(x.name) === fold(w.name)); if (r) w.routineId = r.id; workouts.push(w); addedW++; }
     } else {
-      for (const r of job.items) { const old = routines.find(x => fold(x.name) === fold(r.name)); if (old) { old.exercises = r.exercises; old.updated = r.updated; } else routines.push(r); addedR++; }
+      for (const r of job.items) {
+        const rest = r.hasRest; delete r.hasRest;   // a backup from before rest times says nothing about them: the ones set here are kept
+        const old = routines.find(x => fold(x.name) === fold(r.name));
+        if (old) { old.exercises = r.exercises; old.updated = r.updated; if (rest) { old.restSets = r.restSets; old.restEx = r.restEx; } } else routines.push(r);
+        addedR++;
+      }
     }
   }
   for (const w of workouts) if (!w.routineId) { const r = routines.find(x => fold(x.name) === fold(w.name)); if (r) w.routineId = r.id; }
@@ -637,9 +666,9 @@ function tidyRoutine(id) {
 
 /* ================================================================== the workout */
 function startWorkout(r) {
-  const groups = groupsOf(r.exercises);
+  const groups = groupsOf(r.exercises), rest = { sets: restSecs(r.restSets), ex: restSecs(r.restEx) };
   active = {
-    id: 'w' + uid(), routineId: r.id, name: r.name, started: new Date().toISOString(), unit: settings.unit, groups,
+    id: 'w' + uid(), routineId: r.id, name: r.name, started: new Date().toISOString(), unit: settings.unit, groups, ...(rest.sets || rest.ex ? { rest } : {}),
     exercises: r.exercises.map(e => {
       const last = lastSets(e.name);
       const n = Math.max(1, e.sets || 1), timed = !!e.timed;
@@ -660,6 +689,19 @@ function setValues(s, e) {   // what a set counts as, given what was typed and w
   const w = unit === 'bw' ? null : num(s.weight) ?? lastWeight(s);
   const reps = num(s.reps) ?? (s.last ? s.last.reps : null) ?? e.target.reps ?? null;
   return { weight: w, reps: reps == null ? null : Math.round(reps), unit };
+}
+// How long to rest after the set just logged, in seconds: the routine's time between sets while that exercise (or its superset) has more to do,
+// its time between exercises once that one is finished and another is still to come. Null where the routine sets no time: the timer then counts up.
+function plannedRest(ei, si) {
+  const r = active.rest;
+  if (!r) return null;
+  const g = (active.groups || []).find(x => x.includes(ei)) || [ei];
+  const open = i => active.exercises[i].sets.some(s => !s.done);
+  if (g.some(open)) {
+    if (g.some(i => { const s = active.exercises[i].sets[si]; return i !== ei && s && !s.done; })) return null;   // part-way through a superset's round: on to the next exercise, no rest yet
+    return r.sets || null;
+  }
+  return active.exercises.some((e, i) => !g.includes(i) && open(i)) ? r.ex || null : null;
 }
 async function finishWorkout() {
   const per = active.exercises.map((e, i) => ({ i, name: e.name, ...(e.timed ? { timed: true } : {}), sets: e.sets.filter(s => s.done || (e.timed ? typedTime(s) != null : String(s.reps).trim() !== '')).map(s => setValues(s, e)).filter(s => e.timed ? s.secs != null : s.reps != null) }));
@@ -856,7 +898,7 @@ const VIEWS = {
       </div>`;
     };
     viewEl.innerHTML = `<section class="track">
-      <header class="bar"><button type="button" class="icon-btn" id="more" aria-label="Workout options">${ICON.more}</button><div class="ttl"><h2>${esc(active.name)}</h2><span class="sub" id="elapsed">${minutes(active.started, new Date().toISOString())} min</span></div><div class="rest" id="rest" role="timer" aria-label="Rest since the last set" hidden><span class="t" id="restT">0:00</span><span class="l">rest</span></div></header>
+      <header class="bar"><button type="button" class="icon-btn" id="more" aria-label="Workout options">${ICON.more}</button><div class="ttl"><h2>${esc(active.name)}</h2><span class="sub" id="elapsed">${minutes(active.started, new Date().toISOString())} min</span></div><div class="rest" id="rest" role="timer" aria-label="Rest since the last set" hidden><span class="t" id="restT">0:00</span><span class="l" id="restL">rest</span><span class="b" aria-hidden="true"><i id="restB"></i></span></div></header>
       <div class="scroll" id="blocks">${active.groups.map(block).join('')}<p class="meta">${active.exercises.some(e => e.sets.some(s => s.last)) ? 'Grey numbers are what you did last time. Tap the circle to log a set with those numbers, or type new ones first.' : 'Type the weight and reps, then tap the circle when the set is done. Next time, today\u2019s numbers will be waiting for you.'}</p></div>
       <div class="dock"><button type="button" class="primary" id="finish">Finish workout</button></div>
     </section>`;
@@ -899,9 +941,9 @@ const VIEWS = {
         }
         row.classList.toggle('done', s.done); ok.setAttribute('aria-pressed', String(s.done));
         const key = `${row.dataset.e}:${row.dataset.s}`;   // the rest timer starts from this set; undoing the same tap stops it
-        if (s.done) { active.restFrom = new Date().toISOString(); active.restSet = key; }
-        else if (active.restSet === key) { active.restFrom = null; active.restSet = null; }
-        saveActive(); tick();
+        if (s.done) { active.restFrom = new Date().toISOString(); active.restSet = key; active.restGoal = plannedRest(+row.dataset.e, +row.dataset.s); }
+        else if (active.restSet === key) { active.restFrom = null; active.restSet = null; active.restGoal = null; }
+        saveActive(); retick();
         return;
       }
       const add = e.target.closest('.addset');
@@ -942,6 +984,7 @@ const VIEWS = {
   edit(page) {
     const r = routineById(page.id);
     if (!r) { back(); return; }
+    const restRow = (key, label) => { const t = restSecs(r[key]); return `<div class="rr" data-rest="${key}"><span class="lb">${label}</span><span class="tb"><input class="num" type="text" inputmode="numeric" maxlength="3" data-part="min" value="${t && t >= 60 ? Math.floor(t / 60) : ''}" placeholder="0" aria-label="${label}, minutes"><span class="ul">min</span><input class="num" type="text" inputmode="numeric" maxlength="4" data-part="sec" value="${t && t % 60 ? t % 60 : ''}" placeholder="0" aria-label="${label}, seconds"><span class="ul">sec</span></span></div>`; };
     const row = (e, i) => { const head = pairedWithNext(r.exercises, i) && !pairedWithPrev(r.exercises, i); return `<li class="exc${head ? ' pair-a' : pairedWithPrev(r.exercises, i) ? ' pair-b' : ''}" data-i="${i}">
       ${head ? `<span class="pairtag">Superset${groupAt(r.exercises, i).length > 2 ? ' of three' : ''}</span>` : ''}
       <div class="l1"><input class="field" type="text" list="exnames" value="${esc(e.name)}" placeholder="Exercise" autocapitalize="words" autocorrect="off" enterkeyhint="done" data-k="name" aria-label="Exercise ${i + 1}"><button type="button" class="icon-btn" data-opt aria-label="Options for exercise ${i + 1}">${ICON.more}</button></div>
@@ -952,11 +995,26 @@ const VIEWS = {
     viewEl.innerHTML = `<section class="editor">
       <header class="bar"><button type="button" class="icon-btn" id="back" aria-label="Back">${ICON.back}</button><h2 id="ttl">${esc(r.name || 'New routine')}</h2><button type="button" class="icon-btn" id="more" aria-label="Routine options">${ICON.more}</button></header>
       <div class="name"><input class="field" id="rn" type="text" value="${esc(r.name)}" placeholder="Routine name" autocapitalize="words" enterkeyhint="done" aria-label="Routine name"></div>
+      <div class="rests" id="rests">${restRow('restSets', 'Rest between sets')}${restRow('restEx', 'Rest between exercises')}</div>
       <div><ul id="exs">${r.exercises.map(row).join('')}</ul><button type="button" class="addex" id="addex"><b>+ Add exercise</b></button></div>
     </section>`;
     let timer;
     const save = () => { clearTimeout(timer); timer = setTimeout(() => { r.updated = new Date().toISOString(); saveRoutines(1); }, 250); };
     $('#rn').addEventListener('input', e => { r.name = e.target.value; $('#ttl').textContent = r.name.trim() || 'New routine'; save(); });
+    // The rest times: minutes and seconds, either or both. Left empty, the workout's rest timer simply counts up.
+    const rests = $('#rests');
+    rests.addEventListener('input', e => {
+      const rr = e.target.closest('.rr'); if (!rr) return;
+      const m = num($('[data-part=min]', rr).value), sec = num($('[data-part=sec]', rr).value);
+      r[rr.dataset.rest] = restSecs((m > 0 ? m : 0) * 60 + (sec > 0 ? sec : 0));
+      save();
+    });
+    rests.addEventListener('focusout', e => {   // on leaving a rest time it is tidied: 90 sec reads 1 min 30 sec
+      const rr = e.target.closest('.rr'); if (!rr || rr.contains(e.relatedTarget)) return;
+      const t = restSecs(r[rr.dataset.rest]);
+      $('[data-part=min]', rr).value = t && t >= 60 ? Math.floor(t / 60) : ''; $('[data-part=sec]', rr).value = t && t % 60 ? t % 60 : '';
+    });
+    rests.addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
     const exs = $('#exs');
     exs.addEventListener('input', e => {
       const inp = e.target.closest('input[data-k]'); if (!inp) return;
@@ -1103,6 +1161,7 @@ function moreSheet() {
 
 /* ================================================================== start */
 // Once a second during a workout: the minutes under the title, and the rest timer since the last set was logged.
+let restOver;   // which rest has been announced as over (the moment it started), so that it is said once; undefined until the first look
 function tick() {
   if (!active) return;
   const el = $('#elapsed'), rest = $('#rest');
@@ -1110,9 +1169,26 @@ function tick() {
   if (!rest) return;
   const from = active.restFrom ? new Date(active.restFrom) : null;
   rest.hidden = !from || isNaN(from);
-  if (!rest.hidden) $('#restT').textContent = fmtTime(Math.floor(Math.max(0, Date.now() - from) / 1000));
+  if (rest.hidden) return;
+  const secs = Math.floor(Math.max(0, Date.now() - from) / 1000), goal = restSecs(active.restGoal), left = goal == null ? null : goal - secs;
+  const down = left != null && left > 0, over = left != null && left <= 0;
+  rest.classList.toggle('down', down); rest.classList.toggle('go', over);
+  $('#restT').textContent = down ? fmtTime(left) : over ? 'Go' : fmtTime(secs);        // no rest time set: it counts up, as it always has
+  $('#restL').textContent = over ? `+${fmtTime(-left)}` : 'rest';                         // once over, how long ago
+  const bar = $('#restB'), fresh = rest.dataset.from !== active.restFrom;
+  rest.dataset.from = active.restFrom;
+  if (down && (fresh || bar.dataset.on !== '1')) { bar.style.transition = 'none'; bar.style.transform = `scaleX(${left / goal})`; void bar.offsetWidth; bar.style.transition = ''; }   // a rest just begun: the line starts where it stands, with no run-up
+  bar.dataset.on = down ? '1' : '';
+  bar.style.transform = `scaleX(${down ? Math.max(0, (left - 1) / goal) : 0})`;   // then it runs out a second at a time
+  rest.setAttribute('aria-label', down ? 'Rest left' : over ? 'Rest over, time since' : 'Rest since the last set');
+  if (over && restOver !== active.restFrom) {   // the moment it runs out: say so once, with a small bounce
+    if (restOver !== undefined && left > -3) { $('#said').textContent = 'Rest over.'; rest.classList.remove('ping'); void rest.offsetWidth; rest.classList.add('ping'); }
+    restOver = active.restFrom;
+  }
+  if (!over && restOver !== null) restOver = null;
 }
-setInterval(tick, 1000);
+let ticker = setInterval(tick, 1000);
+function retick() { clearInterval(ticker); ticker = setInterval(tick, 1000); tick(); }   // the seconds are counted from the moment a set is logged, so a rest time runs out on the second
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
 document.addEventListener('touchstart', () => {}, { passive: true });   // iPhone Safari shows pressed states only once something listens for touches
 document.addEventListener('focusout', () => setTimeout(() => { if (!/^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '')) window.scrollTo(0, 0); }, 60));
