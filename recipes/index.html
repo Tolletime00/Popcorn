@@ -14,12 +14,12 @@
 <meta name="format-detection" content="telephone=no">
 <meta name="robots" content="noindex">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="icon" type="image/png" href="icon-512.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
+<link rel="icon" type="image/png" href="icon-512.png?v=2">
 <!--
   Recipes: your own cookbook.
   Recipes are grouped by section and listed by name. Each has a picture if you like, a table of ingredients with amounts,
-  numbered steps, and notes.
+  numbered steps, and notes. The Planner puts recipes on the days of a week and lists the ingredients those meals need.
   One file on purpose: the styles and the script are below, and the typeface is embedded at the very end.
   Everything is stored on this device: the words in its local storage, the pictures in its database. Nothing is sent anywhere.
   The one thing that goes out is a picture search, if you use it: the words you search for go to Wikimedia Commons.
@@ -31,7 +31,7 @@
   --ink-2:rgba(0,0,0,.6); --ink-3:rgba(0,0,0,.36);
   --line:rgba(0,0,0,.1); --fill:rgba(0,0,0,.055);
   --acc:#bf4a26; --on-acc:#fff; --tint:rgba(191,74,38,.1);
-  --bad:#c6362c;
+  --bad:#c6362c; --seg:#fff;
   --font:'Jost','Futura','Century Gothic',system-ui,sans-serif;
   color-scheme:light dark;
 }
@@ -41,7 +41,7 @@
     --ink-2:rgba(255,255,255,.64); --ink-3:rgba(255,255,255,.4);
     --line:rgba(255,255,255,.16); --fill:rgba(255,255,255,.1);
     --acc:#ee8a62; --on-acc:#000; --tint:rgba(238,138,98,.17);
-    --bad:#ff6b5e;
+    --bad:#ff6b5e; --seg:rgba(255,255,255,.2);
   }
 }
 
@@ -67,8 +67,17 @@ img{-webkit-user-drag:none}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
-#app{position:fixed;inset:0;display:grid;grid-template-rows:minmax(0,1fr);padding-top:env(safe-area-inset-top);max-width:520px;margin:0 auto}
+#app{position:fixed;inset:0;display:grid;grid-template-rows:minmax(0,1fr) auto;padding-top:env(safe-area-inset-top);max-width:520px;margin:0 auto}
 #view{position:relative;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+
+/* ---------- the two tabs: the recipes, and the week's planner */
+#tabs{display:grid;grid-template-columns:repeat(2,1fr);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);background:var(--bg)}
+#tabs button{display:grid;justify-items:center;gap:2px;padding:8px 0 5px;font-size:11px;letter-spacing:.03em;color:var(--ink-3)}
+#tabs svg{display:block;width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+#tabs .f{fill:transparent;transition:fill .15s}
+#tabs [aria-current=page]{color:var(--ink)}
+#tabs [aria-current=page] .f{fill:var(--acc)}
+body[data-view=edit] #tabs,body[data-view=install] #tabs{display:none}   /* writing a recipe takes the whole screen */
 
 /* ---------- shared pieces */
 .bar{display:grid;grid-template-columns:minmax(44px,1fr) minmax(0,auto) minmax(44px,1fr);align-items:center;min-height:52px;padding:0 6px}
@@ -99,7 +108,7 @@ img{-webkit-user-drag:none}
 .label{font-size:13px;font-weight:500;letter-spacing:.09em;text-transform:uppercase}
 
 /* ---------- home: the recipes, section by section, by name */
-.home{min-height:100%;padding-bottom:calc(40px + env(safe-area-inset-bottom))}
+.home{min-height:100%;padding-bottom:40px}
 .home .top{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;min-height:64px;padding:14px 14px 6px 24px}
 .home .top h1{font-size:32px;line-height:1.1;font-weight:300;letter-spacing:-.005em}
 .round{width:44px;height:44px;border-radius:22px;display:grid;place-items:center;background:var(--fill)}
@@ -128,7 +137,7 @@ img{-webkit-user-drag:none}
 .nohit{padding:36px 32px;font-size:17px;color:var(--ink-2);text-align:center;overflow-wrap:anywhere}
 
 /* ---------- one recipe */
-.recipe{min-height:100%;padding-bottom:calc(48px + env(safe-area-inset-bottom))}
+.recipe{min-height:100%;padding-bottom:48px}
 .recipe .bar{position:sticky;top:0;z-index:3;background:var(--bg)}   /* Back and Edit stay in reach however far down the recipe is read */
 .hero{margin:2px 16px 0;border-radius:22px;overflow:hidden;background:var(--fill);aspect-ratio:4/3}
 .hero img{width:100%;height:100%;object-fit:cover;display:block}
@@ -188,6 +197,52 @@ img{-webkit-user-drag:none}
 .erow.lifting{opacity:.2}
 .ghost{position:fixed;z-index:30;margin:0;pointer-events:none;list-style:none;background:var(--sheet);box-shadow:0 10px 34px rgba(0,0,0,.26);border-radius:14px}
 .del{justify-self:center;margin-top:26px;height:44px;padding:0 18px;font-size:17px;color:var(--bad)}
+
+/* ---------- the planner: meals on the days of a week, and what they need */
+.plan{min-height:100%;padding-bottom:40px}
+.plan .top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;min-height:64px;padding:14px 10px 6px 24px}
+.plan .top h1{font-size:32px;line-height:1.1;font-weight:300;letter-spacing:-.005em}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:2px;margin:8px 16px 6px;padding:3px;border-radius:14px;background:var(--fill)}
+.seg button{height:38px;border-radius:11px;font-size:15px;color:var(--ink-2);text-align:center}
+.seg [aria-pressed=true]{background:var(--seg);color:var(--ink);font-weight:500;box-shadow:0 1px 3px rgba(0,0,0,.14)}
+.plan[data-pane=week] .shop,.plan[data-pane=list] .week{display:none}
+.week .hint{padding:8px 24px 6px;font-size:15px;line-height:1.4;color:var(--ink-2);text-wrap:pretty}
+.day + .day{border-top:1px solid var(--line);margin-top:4px}
+.dh{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;min-height:52px;padding:4px 10px 0 24px}
+.dh h2{color:var(--acc)}
+.dh .now{font-size:12px;letter-spacing:.07em;text-transform:uppercase;color:var(--ink-3)}
+.dadd{grid-column:3;width:44px;height:44px;display:grid;place-items:center}
+.dadd span{width:34px;height:34px;border-radius:17px;display:grid;place-items:center;background:var(--fill)}
+.dadd:active span{background:var(--line)}
+.dadd svg{width:18px;height:18px}
+.meals{padding-bottom:6px}
+.meal{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;padding-right:10px}
+.meal .rrow{gap:12px;padding:5px 4px 5px 24px}
+.meal .th{width:44px;height:44px;border-radius:12px;font-size:18px}
+.meal .t{font-size:17px}
+.meal .x{width:44px;height:44px;display:grid;place-items:center;color:var(--ink-3)}
+.meal .x svg{width:15px;height:15px}
+.shop .sh{display:none}
+.sum{padding:8px 24px 10px;font-size:15px;color:var(--ink-2);font-variant-numeric:lining-nums}
+.need{padding:0 24px}
+.need li{border-top:1px solid var(--line)}
+.need li:last-child{border-bottom:1px solid var(--line)}
+.nrow{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;min-height:50px;padding:9px 0}
+.nrow .ck{width:24px;height:24px;border-radius:12px;display:grid;place-items:center;box-shadow:inset 0 0 0 1.6px var(--ink-3)}
+.nrow .ck svg{width:16px;height:16px;fill:none;stroke:var(--on-acc);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;visibility:hidden}
+.nrow .n{overflow-wrap:anywhere}
+.nrow .a{max-width:44vw;color:var(--ink-2);text-align:right;overflow-wrap:anywhere;font-variant-numeric:lining-nums}
+.nrow[aria-pressed=true] .ck{background:var(--acc);box-shadow:none}
+.nrow[aria-pressed=true] .ck svg{visibility:visible}
+.nrow[aria-pressed=true] .n,.nrow[aria-pressed=true] .a{color:var(--ink-3);text-decoration:line-through}
+.shop .quiet{display:block;margin:10px auto 0}
+/* choosing the meals for a day */
+.sheet .head .text-btn{padding:0 14px}
+.sheet .head.stick{position:sticky;top:0;z-index:2;background:var(--sheet)}   /* Done stays in reach however far down the recipes are scrolled */
+.sheet .find{margin:6px 16px 4px}
+.mh{padding:14px 24px 4px;color:var(--acc)}
+.opt.pk{grid-template-columns:auto minmax(0,1fr) 22px;min-height:56px;padding:6px 24px}
+.opt.pk .th{width:44px;height:44px;border-radius:12px;font-size:18px}
 
 /* ---------- add to Home Screen */
 .install{min-height:100%;display:grid;align-content:center;gap:22px;padding:32px 28px}
@@ -254,17 +309,33 @@ img{-webkit-user-drag:none}
 /* ---------- a narrow phone */
 @media (max-width:350px){
   .erow.ing{grid-template-columns:24px minmax(0,1fr) 88px 28px}
-  .home .top{padding-left:20px}
-  .rrow,.gh{padding-left:20px}
+  .home .top,.plan .top{padding-left:20px}
+  .rrow,.gh,.dh,.meal .rrow{padding-left:20px}
+  .need{padding:0 20px}
+  .sum,.week .hint{padding-left:20px}
 }
 
 /* ---------- iPad: wider pages, two columns, and dialogs in place of bottom sheets */
 @media (min-width:700px) and (min-height:500px){
-  #app{max-width:none}
+  #app{max-width:none;grid-template-columns:84px minmax(0,1fr);grid-template-rows:minmax(0,1fr);padding-top:0}
+  #tabs{grid-area:1/1;display:flex;flex-direction:column;align-items:center;gap:6px;padding:calc(20px + env(safe-area-inset-top)) 0 calc(18px + env(safe-area-inset-bottom)) env(safe-area-inset-left);border-top:0;border-right:1px solid var(--line)}   /* the tabs stand down the left edge */
+  #tabs button{width:68px;gap:3px;padding:9px 0 7px;border-radius:14px}
+  #tabs button:active{background:var(--line)}
+  #tabs [aria-current=page]{background:var(--fill)}
+  body[data-view=edit] #tabs{display:flex}   /* they stay while a recipe is written; only the install page hides them */
+  #view{grid-area:1/2;padding-top:env(safe-area-inset-top)}
+  #toast{left:calc(50% + 42px)}
+  .home,.recipe,.plan{padding-bottom:calc(48px + env(safe-area-inset-bottom))}
   #view>section{max-width:860px;margin:0 auto}
   #view>section.edit,#view>section.install{max-width:640px}
-  .home .top{padding-top:26px}
+  .home .top,.plan .top{padding-top:26px}
   .find{max-width:420px}
+  .sheet .find{max-width:none}
+  .plan .seg{display:none}   /* room for both: the week on the left, the shopping list beside it */
+  .plan .panes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:16px;align-items:start;padding-top:6px}
+  .plan[data-pane] .week,.plan[data-pane] .shop{display:block}
+  .shop .sh{display:block;min-height:52px;padding:22px 24px 0;color:var(--acc)}
+  .nrow .a{max-width:20vw}
   .rows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   .hero{aspect-ratio:16/9}
   .cols{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);column-gap:8px;align-items:start}
@@ -285,6 +356,10 @@ img{-webkit-user-drag:none}
 <body>
 <div id="app">
   <main id="view"></main>
+  <nav id="tabs" aria-label="Recipes and Planner">
+    <button type="button" data-tab="home"><svg viewBox="0 0 26 26" aria-hidden="true"><path class="f" d="M13 7.2C10.4 5.6 7.4 5.3 4 6.2v13.6c3.4-.9 6.4-.6 9 1 2.6-1.6 5.6-1.9 9-1V6.2c-3.4-.9-6.4-.6-9 1z"/><path d="M13 7.2v13.6"/></svg><span>Recipes</span></button>
+    <button type="button" data-tab="plan"><svg viewBox="0 0 26 26" aria-hidden="true"><rect class="f" x="4" y="5.5" width="18" height="16.5" rx="3"/><path d="M4 10.5h18M9 3.5v4M17 3.5v4"/></svg><span>Planner</span></button>
+  </nav>
 </div>
 <div id="sheets"></div>
 <div id="toast" role="status" aria-live="polite"></div>
@@ -332,7 +407,7 @@ const ICON = {
    data:   { sections: [{ id, name }], recipes: [recipe] }, sections in the order they are shown
    recipe: { id, name, section (a section's id, or null), ingredients: [{ name, amount }], steps: [text], notes,
              photo (a picture's id, or null), credit (who took a picture found online), created, updated } */
-const K = { data: 'recipes.data', meta: 'recipes.meta', draft: 'recipes.draft', skip: 'recipes.skipInstall' };
+const K = { data: 'recipes.data', meta: 'recipes.meta', draft: 'recipes.draft', skip: 'recipes.skipInstall', plan: 'recipes.plan' };
 const MAX = { name: 80, section: 40, ing: 80, amount: 40, step: 1200, notes: 4000, rows: 80, credit: 160 };
 const LS = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -388,15 +463,35 @@ function tidy(raw) {
 function tidyMeta(m) {
   const o = m && typeof m === 'object' ? m : {}, closed = {};
   if (o.closed && typeof o.closed === 'object') for (const k of Object.keys(o.closed)) if (o.closed[k]) closed[k] = true;
-  return { closed, changes: Number.isFinite(o.changes) && o.changes > 0 ? Math.floor(o.changes) : 0, lastBackup: isoOf(o.lastBackup) };
+  return { closed, changes: Number.isFinite(o.changes) && o.changes > 0 ? Math.floor(o.changes) : 0, lastBackup: isoOf(o.lastBackup), tab: o.tab === 'plan' ? 'plan' : 'home', pane: o.pane === 'list' ? 'list' : 'week' };
+}
+/* The week's plan. days: seven lists, Monday first, each the ids of the recipes put on that day, in the order they were put there
+   (a recipe can be on several days, once on each). got: what is ticked on the shopping list, each as its name and amount together,
+   so a tick lapses when the amount needed changes. updated: when the meals last changed. */
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const MAX_MEALS = 30;
+function tidyPlan(p) {
+  const o = p && typeof p === 'object' ? p : {};
+  const days = DAYS.map((_, i) => [...new Set((Array.isArray(o.days) && Array.isArray(o.days[i]) ? o.days[i] : []).filter(x => typeof x === 'string' && x))].slice(0, MAX_MEALS));
+  const got = [...new Set((Array.isArray(o.got) ? o.got : []).filter(x => typeof x === 'string' && x && x.length <= 200))].slice(0, 1000);
+  return { days, got, updated: isoOf(o.updated) };
 }
 
 let data = tidy(LS.get(K.data, null));
-let meta = tidyMeta(LS.get(K.meta, null));   // closed: sections folded shut on the list; changes: how many since the last backup
+let meta = tidyMeta(LS.get(K.meta, null));   // closed: sections folded shut on the list; changes: how many since the last backup; tab and pane: where the app was last
+let plan = tidyPlan(LS.get(K.plan, null));
 const byId = id => data.recipes.find(r => r.id === id);
 const secById = id => data.sections.find(s => s.id === id);
 const secName = id => (secById(id) || { name: '' }).name;
 const saveMeta = () => LS.set(K.meta, meta);
+// meals: true when the meals themselves changed (a tick on the shopping list is not that)
+function savePlan(meals = true) {
+  const was = plan.updated;
+  if (meals) plan.updated = new Date().toISOString();
+  if (LS.set(K.plan, { v: 1, days: plan.days, got: plan.got, updated: plan.updated })) return true;
+  plan.updated = was; toast('Couldn’t save on this device. Its storage may be full.');
+  return false;
+}
 // changed: how many changes this is, for "3 changes since the last backup"
 function save(changed = 1) {
   const ok = LS.set(K.data, { v: 1, sections: data.sections, recipes: data.recipes });
@@ -519,14 +614,31 @@ async function sweep() {
 }
 
 /* ================================================================== navigation
-   The list, with a recipe's page and the editor on top. Pages use browser history so the iPhone back-swipe works. */
+   Two tabs, the recipes and the planner, with a recipe's page and the editor on top of either.
+   Pages use browser history so the iPhone back-swipe works. */
 const viewEl = $('#view');
 const home = { name: 'home', q: '' };
-const state = { stack: [] };
-const top = () => state.stack[state.stack.length - 1] || home;
+const homes = { home, plan: { name: 'plan' } };
+const state = { stack: [], tab: meta.tab };
+const top = () => state.stack[state.stack.length - 1] || homes[state.tab];
 function go(page) { top().scroll = viewEl.scrollTop; state.stack.push(page); history.pushState({ d: state.stack.length }, ''); render(); }
 function back() { if (state.stack.length) history.back(); }
 function goHome() { const d = state.stack.length; state.stack = []; if (d) history.go(-d); render(); }
+// To a tab's first screen, from wherever. A recipe half-written with changes not saved is asked about first.
+function goTab(tab) {
+  if (ed && isDirty()) { askDiscard(() => goTab(tab)); return; }
+  if (ed) dropEdit();
+  homes[tab].scroll = 0;
+  state.tab = tab;
+  if (meta.tab !== tab) { meta.tab = tab; saveMeta(); }
+  closeSheet(true); goHome();
+}
+$('#tabs').addEventListener('click', e => {
+  const b = e.target.closest('button[data-tab]');
+  if (!b) return;
+  if (b.dataset.tab === state.tab && !state.stack.length) { viewEl.scrollTo({ top: 0, behavior: 'smooth' }); return; }   // already there: back to the top of it
+  goTab(b.dataset.tab);
+});
 window.addEventListener('popstate', e => {
   const d = (e.state && e.state.d) || 0;
   if (d >= state.stack.length) return;
@@ -548,6 +660,7 @@ function render() {
   if ((page.name === 'recipe' && !byId(page.id)) || (page.name === 'edit' && !ed)) { state.stack = []; page = top(); }   // nothing to show there: back to the list
   const name = needsInstall() ? 'install' : page.name;
   document.body.dataset.view = name;
+  for (const b of $$('#tabs button')) { if (b.dataset.tab === state.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   VIEWS[name](page);
   viewEl.scrollTop = page.scroll || 0;
 }
@@ -780,11 +893,12 @@ function saveRecipe() {
   else { state.stack[state.stack.length - 1] = { name: 'recipe', id: r.id }; render(); }
 }
 function leaveEditor() { dropEdit(); closeSheet(true); history.back(); }
-function askDiscard() {
+// then: what to do once discarded, in place of going back a page (a tab was tapped)
+function askDiscard(then) {
   openSheet(`${head(ed && ed.id ? 'Discard your changes?' : 'Discard this recipe?')}<div class="actions">
     <button type="button" class="item danger" id="disc"><span class="l">Discard</span></button>
     <button type="button" class="item" data-close><span class="l">Keep editing</span></button>
-  </div>`, el => $('#disc', el).addEventListener('click', leaveEditor));
+  </div>`, el => $('#disc', el).addEventListener('click', () => { if (then) { dropEdit(); closeSheet(true); then(); } else leaveEditor(); }));
 }
 function deleteRecipe(id) {
   const i = data.recipes.findIndex(r => r.id === id);
@@ -1041,7 +1155,7 @@ function searchSheet() {
 }
 
 /* ================================================================== backup and restore
-   One file holds everything: the sections, the recipes and their pictures. */
+   One file holds everything: the sections, the recipes and their pictures, and the week's plan. */
 async function backupText() {
   const photos = {};
   for (const r of data.recipes) {
@@ -1049,7 +1163,7 @@ async function backupText() {
     try { const full = await DB.get('photos', r.photo); if (okPic(full)) photos[r.photo] = { full, thumb: thumbs.get(r.photo) || '' }; }
     catch { /* a picture that can't be read: the recipe is still worth backing up */ }
   }
-  return JSON.stringify({ app: APP, version: 1, saved: new Date().toISOString(), sections: data.sections, recipes: data.recipes, photos });
+  return JSON.stringify({ app: APP, version: 1, saved: new Date().toISOString(), sections: data.sections, recipes: data.recipes, plan: { days: plan.days.map(d => d.filter(byId)), got: plan.got, updated: plan.updated }, photos });
 }
 // Restoring adds what the phone doesn't have and takes the file's copy of a recipe only when it was changed later. It never deletes.
 async function restore(file) {
@@ -1087,8 +1201,16 @@ async function restore(file) {
   }
   if (!save(0)) { data.sections = was.sections; data.recipes = was.recipes; for (const p of wrote) forgetPhoto(p); redraw(); return; }
   for (const p of drop) if (!data.recipes.some(x => x.photo === p)) forgetPhoto(p);
+  // The week's plan comes from the file when the file has one and this device has none, or the file's was changed later.
+  const theirs = tidyPlan(d.plan), meals = p => p.days.some(day => day.some(byId));
+  let planned = false;
+  if (meals(theirs) && (!meals(plan) || (theirs.updated && (!plan.updated || theirs.updated > plan.updated)))) {
+    const mine = plan;
+    plan = { days: theirs.days.map(day => day.filter(byId)), got: theirs.got, updated: theirs.updated };
+    if (savePlan(false)) planned = true; else plan = mine;
+  }
   redraw();
-  const parts = [added && `${plural(added, 'recipe', 'recipes')} added`, changed && `${changed} updated`].filter(Boolean);
+  const parts = [added && `${plural(added, 'recipe', 'recipes')} added`, changed && `${changed} updated`, planned && 'the week’s plan brought in'].filter(Boolean);
   toast((parts.length ? `Restored: ${parts.join(', ')}.` : 'Everything in that backup is already here.') + (lost ? ` ${plural(lost, 'picture', 'pictures')} couldn’t be saved.` : ''));
 }
 function moreSheet() {
@@ -1099,7 +1221,7 @@ function moreSheet() {
     <button type="button" class="item" id="mbak"${n ? '' : ' aria-disabled="true"'}><span class="l">Back up</span><span class="s" id="mbs">${esc(when)}</span></button>
     <label class="item" for="pick"><span class="l">Restore from a backup</span><span class="s">Pick ${BACKUP_NAME}. It adds what is missing and never deletes</span></label>
   </div>
-  <p class="fine">Your recipes and pictures are kept on this device, inside this Home Screen app. Deleting the app’s icon deletes them, so save a backup file somewhere safe now and then. The same file moves your recipes to another iPhone or iPad.</p>`, el => {
+  <p class="fine">Your recipes and pictures are kept on this device, inside this Home Screen app. Deleting the app’s icon deletes them, so save a backup file somewhere safe now and then. The same file moves your recipes, and the week’s plan, to another iPhone or iPad.</p>`, el => {
     $('#msec', el).addEventListener('click', sectionsSheet);
     // The file is put together as the sheet opens, so that the tap on Back up can hand it straight to the share sheet (an iPhone only allows that in answer to a tap).
     let body = null, asked = false;
@@ -1117,8 +1239,149 @@ function moreSheet() {
   });
 }
 
+/* ================================================================== the planner: what the week's meals need
+   Every ingredient is listed once, by name. Amounts are added up where they are in the same measure ("1 cup" and "2 cups" are 3 cups).
+   Where they are not ("1 cup" and "2 tbsp") they stand side by side: nothing is converted, and nothing is guessed. */
+const FRACS = { '¼': 1 / 4, '½': 1 / 2, '¾': 3 / 4, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': 1 / 8, '⅜': 3 / 8, '⅝': 5 / 8, '⅞': 7 / 8 };
+// The measures that count as one however they are spelled: [how one is shown, how several are shown, …other spellings].
+const MEASURE = new Map([
+  ['cup', 'cups', 'c'], ['tbsp', 'tbsp', 'tablespoon', 'tablespoons', 'tbsps', 'tbs', 'tb'], ['tsp', 'tsp', 'teaspoon', 'teaspoons', 'tsps'],
+  ['fl oz', 'fl oz', 'fl. oz', 'floz', 'fluid ounce', 'fluid ounces'], ['oz', 'oz', 'ounce', 'ounces'], ['lb', 'lb', 'lbs', 'pound', 'pounds'],
+  ['g', 'g', 'gram', 'grams'], ['kg', 'kg', 'kilogram', 'kilograms', 'kilo', 'kilos'], ['ml', 'ml', 'milliliter', 'milliliters', 'millilitre', 'millilitres'],
+  ['l', 'l', 'liter', 'liters', 'litre', 'litres'], ['qt', 'qt', 'qts', 'quart', 'quarts'], ['pt', 'pt', 'pts', 'pint', 'pints'], ['gal', 'gal', 'gallon', 'gallons'],
+  ['package', 'packages', 'pkg', 'pkgs'], ['bunch', 'bunches'], ['pinch', 'pinches'], ['dash', 'dashes'], ['box', 'boxes'], ['loaf', 'loaves'],
+  ...['clove', 'can', 'stick', 'slice', 'packet', 'sprig', 'piece', 'head', 'stalk', 'strip', 'drop', 'handful', 'jar', 'bottle', 'bag', 'ear', 'fillet', 'sheet', 'rib', 'bulb', 'cube', 'scoop'].map(w => [w, w + 's']),
+].flatMap(([one, many, ...more]) => [one, many, ...more].map(w => [w, { key: one, one, many }])));
+// "1 1/2 cups" is 1.5 of the measure cup. Null for anything that isn't a plain number first: "a pinch", "to taste", "2-3".
+function readAmount(a) {
+  const t = String(a).trim();
+  let m, n;
+  if ((m = t.match(/^(\d+)\s+(\d+)\s*\/\s*(\d+)/))) n = +m[1] + m[2] / m[3];
+  else if ((m = t.match(/^(\d+)\s*\/\s*(\d+)/))) n = m[1] / m[2];
+  else if ((m = t.match(/^(\d+(?:[.,]\d+)?)\s*([¼½¾⅓⅔⅛⅜⅝⅞])?/))) n = +m[1].replace(/,(\d{3})$/, '$1').replace(',', '.') + (m[2] ? FRACS[m[2]] : 0);
+  else if ((m = t.match(/^[¼½¾⅓⅔⅛⅜⅝⅞]/))) n = FRACS[m[0]];
+  else return null;
+  const rest = t.slice(m[0].length).trim();
+  if (!Number.isFinite(n) || n <= 0 || /^(?:[-–—]|to\b)\s*[\d¼½¾⅓⅔⅛⅜⅝⅞]/i.test(rest)) return null;   // nothing, or a range: left as written
+  const word = fold(rest).replace(/\.$/, '').replace(/\s+/g, ' '), known = MEASURE.get(word);
+  return known ? { n, ...known } : { n, key: '~' + word, one: rest, many: rest };   // a measure not in the list is still added to others written the same way
+}
+// 1.5 is written 1 1/2; halves, thirds, quarters and eighths are fractions, anything else a decimal.
+function showNumber(n) {
+  const whole = Math.floor(n + 1e-9), part = n - whole;
+  if (part < .02) return String(whole);
+  if (part > .98) return String(whole + 1);
+  for (const [d, tops] of [[2, [1]], [3, [1, 2]], [4, [1, 3]], [8, [1, 3, 5, 7]]]) for (const k of tops) if (Math.abs(part - k / d) < .012) return `${whole ? whole + ' ' : ''}${k}/${d}`;
+  return String(Math.round(n * 100) / 100);
+}
+// One ingredient's amounts from every meal that uses it, as one line. An amount left empty in some of them shows as "+ more".
+function addAmounts(list) {
+  const given = list.map(a => line(a, MAX.amount)).filter(Boolean), more = list.length > given.length;
+  if (given.length < 2) return given.length ? given[0] + (more ? ' + more' : '') : '';
+  const sums = [], words = [], seen = new Set();
+  for (const a of given) {
+    const p = readAmount(a);
+    if (p) { const at = sums.find(x => x.key === p.key); if (at) { at.n += p.n; at.raw = null; } else sums.push({ ...p, raw: a }); }
+    else if (!seen.has(fold(a))) { seen.add(fold(a)); words.push(a); }
+  }
+  const out = [...sums.map(x => x.raw || [showNumber(x.n), x.n > 1 + 1e-9 ? x.many : x.one].filter(Boolean).join(' ')), ...words];   // one that stands alone stays as it was written
+  if (more) out.push('more');
+  return out.join(' + ');
+}
+// Two spellings of one ingredient ("Egg" and "eggs", "Tomato" and "tomatoes") are one line on the list.
+function ingKey(name) {
+  const words = fold(name).replace(/[.,;:!]+$/, '').replace(/\s+/g, ' ').split(' ');
+  let t = words.pop() || '';
+  if (/^(?:leaves|loaves|halves)$/.test(t)) t = t.slice(0, -3) + 'f';
+  else if (/ies$/.test(t) && t.length > 4) t = t.slice(0, -3) + 'y';
+  else if (/ie$/.test(t) && t.length > 3) t = t.slice(0, -2) + 'y';
+  else if (/(?:oes|ches|shes|sses|xes)$/.test(t)) t = t.slice(0, -2);
+  else if (/s$/.test(t) && !/(?:ss|us|is)$/.test(t) && t.length > 3) t = t.slice(0, -1);
+  return [...words, t].join(' ');
+}
+// What the meals on the week need: [{ key, name, amount, tick }] by name. A recipe on two days is cooked twice, so it counts twice.
+function needList() {
+  const all = new Map();
+  for (const day of plan.days) for (const id of day) {
+    const r = byId(id);
+    if (!r) continue;
+    for (const i of r.ingredients) {
+      const key = ingKey(i.name);
+      if (!all.has(key)) all.set(key, { key, name: i.name, amounts: [] });
+      all.get(key).amounts.push(i.amount);
+    }
+  }
+  return [...all.values()].map(x => { const amount = addAmounts(x.amounts); return { key: x.key, name: x.name, amount, tick: `${x.key}|${fold(amount)}` }; }).sort((a, b) => byName.compare(a.name, b.name));
+}
+const mealsPlanned = () => plan.days.reduce((n, day) => n + day.filter(byId).length, 0);
+
+// The seven days, each with its meals.
+function paintWeek() {
+  const el = $('#week');
+  if (!el) return;
+  const today = (new Date().getDay() + 6) % 7;   // Monday is the first day here
+  el.innerHTML = (mealsPlanned() ? '' : '<p class="hint">Tap + on a day to put a meal from your recipes on it. A day can have as many as you like.</p>') + DAYS.map((name, d) => {
+    const meals = plan.days[d].map(byId).filter(Boolean);
+    return `<section class="day" data-d="${d}">
+      <div class="dh"><h2 class="label">${name}</h2>${d === today ? '<span class="now">Today</span>' : ''}<button type="button" class="dadd" data-add aria-label="Add a meal to ${name}"><span>${ICON.plus}</span></button></div>
+      ${meals.length ? `<ul class="meals">${meals.map(r => `<li class="meal"><button type="button" class="rrow" data-id="${esc(r.id)}">${thumbOf(r)}<span class="t">${esc(r.name)}</span></button><button type="button" class="x" data-off="${esc(r.id)}" aria-label="Take ${esc(r.name)} off ${name}">${ICON.x}</button></li>`).join('')}</ul>` : ''}
+    </section>`;
+  }).join('');
+  const clear = $('#clear');
+  if (clear) clear.hidden = !mealsPlanned();
+}
+// The shopping list: what those meals need, to tick off.
+function paintShop() {
+  const el = $('#shop');
+  if (!el) return;
+  const meals = mealsPlanned(), need = needList(), ticks = new Set(need.map(i => i.tick));
+  if (plan.got.some(k => !ticks.has(k))) { plan.got = plan.got.filter(k => ticks.has(k)); savePlan(false); }   // a tick for something no longer needed, or now needed in another amount, lapses
+  const title = '<h2 class="label sh">Shopping list</h2>';
+  if (!meals) { el.innerHTML = `${title}<p class="psay">Put meals on the days of the week, and the ingredients they need are listed here.</p>`; return; }
+  if (!need.length) { el.innerHTML = `${title}<p class="psay">${meals === 1 ? 'The meal on the week has' : 'The meals on the week have'} no ingredients written down yet.</p>`; return; }
+  const got = new Set(plan.got), left = need.filter(i => !got.has(i.tick)).length;
+  el.innerHTML = `${title}<p class="sum">${plural(need.length, 'ingredient', 'ingredients')} for ${plural(meals, 'meal', 'meals')}${left < need.length ? `, ${left} still to get` : ''}</p>
+    <ul class="need">${need.map(i => `<li><button type="button" class="nrow" data-tick="${esc(i.tick)}" aria-pressed="${got.has(i.tick)}"><span class="ck">${ICON.check}</span><span class="n">${esc(i.name)}</span><span class="a">${esc(i.amount)}</span></button></li>`).join('')}</ul>
+    ${left < need.length ? '<button type="button" class="quiet" id="untick">Untick everything</button>' : ''}`;
+}
+// Choosing the meals for one day: tap a recipe to put it on the day, tap it again to take it off.
+function mealSheet(d) {
+  let q = '';
+  const rows = () => {
+    const on = new Set(plan.days[d]), groups = listed(fold(q)).filter(g => g.list.length);
+    if (!groups.length) return `<p class="psay">No recipes match “${esc(line(q, 40))}”.</p>`;
+    return groups.map(g => `${data.sections.length ? `<h3 class="label mh">${esc(g.name)}</h3>` : ''}${g.list.map(r => `<button type="button" class="opt pk" data-id="${esc(r.id)}" aria-pressed="${on.has(r.id)}">${thumbOf(r)}<span class="l">${esc(r.name)}</span>${ICON.check}</button>`).join('')}`).join('');
+  };
+  openSheet(`<div class="head stick"><h2>Meals for ${DAYS[d]}</h2><button type="button" class="text-btn go" data-close>Done</button></div>
+    ${data.recipes.length > 6 ? `<div class="find"><span class="mag">${ICON.search}</span><input class="field" id="mq" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="60" placeholder="Search" aria-label="Search recipes by name or ingredient"></div>` : ''}
+    <div id="mlist">${rows()}</div>`, el => {
+    const list = $('#mlist', el), mq = $('#mq', el);
+    list.addEventListener('click', e => {
+      const b = e.target.closest('.pk');
+      if (!b || !byId(b.dataset.id)) return;
+      const was = [...plan.days[d]], at = was.indexOf(b.dataset.id);
+      if (at < 0 && was.length >= MAX_MEALS) { toast(`That is the most meals a day can hold (${MAX_MEALS}).`); return; }
+      plan.days[d] = at < 0 ? [...was, b.dataset.id] : was.filter(id => id !== b.dataset.id);
+      if (!savePlan()) { plan.days[d] = was; return; }
+      b.setAttribute('aria-pressed', String(at < 0));
+      paintWeek(); paintShop();
+    });
+    if (mq) {
+      mq.addEventListener('input', () => { q = mq.value; list.innerHTML = rows(); });
+      mq.addEventListener('keydown', e => { if (e.key === 'Enter') mq.blur(); });
+    }
+  }, 'tall');
+}
+
 /* ================================================================== screens */
-// The list on the home screen: every section in order, its recipes by name. While searching: only what matches, by name or ingredient.
+// The recipes as they are listed: every section in order with its recipes by name, then those with no section. q: only what matches, by name or ingredient.
+function listed(q) {
+  const hit = r => !q || fold(r.name).includes(q) || r.ingredients.some(i => fold(i.name).includes(q));
+  return [...data.sections, { id: '', name: 'Other' }]
+    .map(g => ({ id: g.id, name: g.name, list: data.recipes.filter(r => (r.section || '') === g.id && hit(r)).sort((a, b) => byName.compare(a.name, b.name)) }));
+}
+const thumbOf = r => `<span class="th">${r.photo && thumbs.has(r.photo) ? `<img src="${thumbs.get(r.photo)}" alt="">` : esc(letter(r.name))}</span>`;   // its small picture, or its first letter
+// The list on the home screen. While searching: only what matches.
 function paintList() {
   const el = $('#list');
   if (!el) return;
@@ -1127,12 +1390,9 @@ function paintList() {
     el.innerHTML = `<div class="note"><p class="lead">Your cookbook starts here</p><p class="help">Add a recipe with its ingredients, steps and notes, and a picture if you like.</p><button type="button" class="primary" id="first">Add a recipe</button></div>`;
     return;
   }
-  const hit = r => !q || fold(r.name).includes(q) || r.ingredients.some(i => fold(i.name).includes(q));
-  const groups = [...data.sections, { id: '', name: 'Other' }]
-    .map(g => ({ id: g.id, name: g.name, list: data.recipes.filter(r => (r.section || '') === g.id && hit(r)).sort((a, b) => byName.compare(a.name, b.name)) }))
-    .filter(g => g.list.length || (g.id && !q));   // an empty section still shows, so a new one can be seen; not while searching
+  const groups = listed(q).filter(g => g.list.length || (g.id && !q));   // an empty section still shows, so a new one can be seen; not while searching
   if (!groups.length) { el.innerHTML = `<p class="nohit">No recipes match “${esc(line(home.q, 40))}”.</p>`; return; }
-  const row = r => `<li><button type="button" class="rrow" data-id="${esc(r.id)}"><span class="th">${r.photo && thumbs.has(r.photo) ? `<img src="${thumbs.get(r.photo)}" alt="">` : esc(letter(r.name))}</span><span class="t">${esc(r.name)}</span></button></li>`;
+  const row = r => `<li><button type="button" class="rrow" data-id="${esc(r.id)}">${thumbOf(r)}<span class="t">${esc(r.name)}</span></button></li>`;
   el.innerHTML = groups.map(g => {
     const key = g.id || '_', closed = !q && !!meta.closed[key], headed = g.id || data.sections.length;   // with no sections at all, the recipes are simply listed
     return `<section class="grp" data-g="${esc(key)}"${closed ? ' data-closed' : ''}>
@@ -1147,7 +1407,7 @@ const VIEWS = {
   /* ---------------- add to Home Screen first (iPhone and iPad Safari only) */
   install() {
     viewEl.innerHTML = `<section class="install">
-      <img src="apple-touch-icon.png" alt="">
+      <img src="apple-touch-icon.png?v=2" alt="">
       <h1>Add ${APP} to your Home Screen first</h1>
       <ol>
         <li>Tap the Share button in Safari.</li>
@@ -1189,6 +1449,59 @@ const VIEWS = {
       }
       const row = e.target.closest('.rrow');
       if (row && byId(row.dataset.id)) go({ name: 'recipe', id: row.dataset.id });
+    });
+  },
+
+  /* ---------------- the planner: a week of meals from the recipes, and the shopping list they add up to */
+  plan() {
+    if (!data.recipes.length) {
+      viewEl.innerHTML = `<section class="plan"><div class="top"><h1>Planner</h1></div><div class="note"><p class="lead">Plan the week’s meals</p><p class="help">Add a recipe on the Recipes tab first. Then put it on a day here, and the Planner lists the ingredients to get.</p></div></section>`;
+      return;
+    }
+    viewEl.innerHTML = `<section class="plan" data-pane="${meta.pane}">
+      <div class="top"><h1>Planner</h1><button type="button" class="text-btn" id="clear" hidden>Clear</button></div>
+      <div class="seg" role="group" aria-label="Show the week or the shopping list"><button type="button" data-pane="week" aria-pressed="${meta.pane === 'week'}">Week</button><button type="button" data-pane="list" aria-pressed="${meta.pane === 'list'}">Shopping list</button></div>
+      <div class="panes"><div class="week" id="week"></div><div class="shop" id="shop"></div></div>
+    </section>`;
+    paintWeek(); paintShop();
+    const sec = $('.plan');
+    $('.seg').addEventListener('click', e => {
+      const b = e.target.closest('button[data-pane]');
+      if (!b || b.dataset.pane === meta.pane) return;
+      meta.pane = b.dataset.pane; saveMeta();
+      sec.dataset.pane = meta.pane;
+      for (const x of $$('.seg button')) x.setAttribute('aria-pressed', String(x === b));
+      viewEl.scrollTop = 0;
+    });
+    $('#clear').addEventListener('click', () => {
+      const was = { days: plan.days, got: plan.got, updated: plan.updated };
+      plan.days = DAYS.map(() => []); plan.got = [];
+      if (!savePlan()) { Object.assign(plan, was); return; }
+      paintWeek(); paintShop();
+      toast('The week is cleared.', { label: 'Undo', run: () => {
+        if (mealsPlanned()) return;   // something has been planned since: leave it be
+        Object.assign(plan, was); savePlan(false);
+        paintWeek(); paintShop();
+      } });
+    });
+    $('#week').addEventListener('click', e => {
+      const day = e.target.closest('.day');
+      if (!day) return;
+      const d = +day.dataset.d, off = e.target.closest('[data-off]'), row = e.target.closest('.rrow');
+      if (e.target.closest('[data-add]')) mealSheet(d);
+      else if (off) {
+        const was = plan.days[d];
+        plan.days[d] = was.filter(id => id !== off.dataset.off);
+        if (!savePlan()) { plan.days[d] = was; return; }
+        paintWeek(); paintShop();
+      } else if (row && byId(row.dataset.id)) go({ name: 'recipe', id: row.dataset.id });
+    });
+    $('#shop').addEventListener('click', e => {
+      const row = e.target.closest('.nrow');
+      if (e.target.closest('#untick')) plan.got = [];
+      else if (row) plan.got = plan.got.includes(row.dataset.tick) ? plan.got.filter(k => k !== row.dataset.tick) : [...plan.got, row.dataset.tick];
+      else return;
+      savePlan(false); paintShop();
     });
   },
 
@@ -1329,6 +1642,7 @@ document.addEventListener('touchstart', () => {}, { passive: true });   // iPhon
 document.addEventListener('focusout', () => setTimeout(() => { if (!/^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '')) window.scrollTo(0, 0); }, 60));
 
 history.replaceState({ d: 0 }, '');
+if (plan.days.some(d => d.some(id => !byId(id)))) { plan.days = plan.days.map(d => d.filter(byId)); savePlan(false); }   // meals whose recipes have since been deleted
 const resumed = !needsInstall() && resume(LS.get(K.draft, null));
 render();
 if (resumed) toast('Picked up where you left off.');
@@ -1336,7 +1650,7 @@ if (resumed) toast('Picked up where you left off.');
 DB.thumbs().then(m => { for (const [id, v] of m) if (okPic(v) && !thumbs.has(id)) thumbs.set(id, v); }).catch(() => {}).then(() => {
   thumbsReady = true;
   const v = document.body.dataset.view;
-  if (v === 'home') paintList(); else if (v === 'recipe') redraw(); else if (v === 'edit') paintPic();
+  if (v === 'home') paintList(); else if (v === 'recipe' || v === 'plan') redraw(); else if (v === 'edit') paintPic();
   sweep();
 });
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {

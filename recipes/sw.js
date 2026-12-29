@@ -1,7 +1,7 @@
 // Keeps a copy of the app so it still opens with no signal.
 // Always asks the network first, bypassing stale copies, so a new version shows up the next time the app opens online.
-const CACHE = 'recipes-shell-v1';
-const SHELL = ['./', './manifest.webmanifest', './apple-touch-icon.png', './icon-512.png'];
+const CACHE = 'recipes-shell-v2';
+const SHELL = ['./', './manifest.webmanifest', './apple-touch-icon.png?v=2', './icon-512.png?v=2'];
 
 self.addEventListener('install', event => {
   self.skipWaiting();
