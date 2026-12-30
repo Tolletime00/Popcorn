@@ -430,6 +430,10 @@ async function tmdb(path, params = {}, key = getKey()) {
 }
 
 const yearOf = d => { const y = String(d || '').slice(0, 4); return /^\d{4}$/.test(y) ? +y : null; };
+// Running time: the database gives minutes, and 0 when it doesn't know. 134 shows as "2h 14m", 120 as "2h", 52 as "52m".
+const minutes = v => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? n : null; };
+const timeOf = v => { const n = minutes(v); return n ? [Math.floor(n / 60) ? Math.floor(n / 60) + 'h' : '', n % 60 ? n % 60 + 'm' : ''].filter(Boolean).join(' ') : ''; };
+const yearLine = (m, time) => [m.year, time ? timeOf(m.runtime) : ''].filter(Boolean).join(' · ');   // the line under a title: the year, and for a movie to watch how long it runs
 // The movie database's genre numbers, so search results can show genres without another request.
 const GENRES = { 28: 'Action', 12: 'Adventure', 16: 'Animation', 35: 'Comedy', 80: 'Crime', 99: 'Documentary', 18: 'Drama', 10751: 'Family', 14: 'Fantasy', 36: 'History', 27: 'Horror', 10402: 'Music', 9648: 'Mystery', 10749: 'Romance', 878: 'Science Fiction', 10770: 'TV Movie', 53: 'Thriller', 10752: 'War', 37: 'Western' };
 const slim = m => ({ id: m.id, title: m.title || m.original_title || 'Untitled', year: yearOf(m.release_date), poster: m.poster_path || null,
@@ -457,6 +461,7 @@ async function fetchDetails(id) {
     genres: (d.genres || []).map(g => g.name),
     directors: [...new Set(crew.filter(c => c.job === 'Director').map(c => c.name))],
     cast: [...cast].sort((a, b) => (a.order ?? 99) - (b.order ?? 99)).slice(0, 12).map(c => c.name),
+    runtime: minutes(d.runtime),
   };
 }
 
@@ -467,25 +472,56 @@ function applyDetails(id, d) {
   persist();
 }
 
-// Fill in genre, director and cast for anything saved without them (rated offline, or just restored).
-let backfilling = false;
+// A watchlist movie's running time is looked up once. While the database has none it is asked again a day later, and a movie
+// that isn't out before this year is checked again each week, because its running time can still change.
+const DAY = 864e5;
+function wantsTime(w) {
+  const age = Math.abs(Date.now() - Date.parse(w.rtAt));   // not a number when it has never been looked up
+  if (!(age >= 0)) return true;
+  if (!minutes(w.runtime)) return age >= DAY;
+  return (!w.year || w.year >= new Date().getFullYear()) && age >= 7 * DAY;
+}
+// A running time that has just arrived goes into its row where the row stands, so the list never jumps under a finger.
+function paintTime(w) {
+  const row = $$('#wl .mrow').find(b => b.dataset.id === String(w.id));
+  if (!row) return;
+  const text = yearLine(w, true);
+  let y = $('.y', row);
+  if (!text) { if (y) y.remove(); return; }
+  if (!y) { y = document.createElement('span'); y.className = 'y'; $('.t', row).after(y); }
+  if (y.textContent !== text) y.textContent = text;
+}
+
+// Fill in genre, director and cast for anything saved without them (rated offline, or just restored), and how long each movie to watch runs.
+// The database gets 20 seconds to answer: a request cut off while the app sat in the background must not hold up everything behind it for good.
+const soon = p => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Problem('offline')), 20000); })]).finally(() => clearTimeout(t)); };
+let backfilling = false, backfillAgain = false;
 async function backfill() {
-  if (backfilling || !getKey()) return;
+  if (!getKey()) return;
+  if (backfilling) { backfillAgain = true; return; }   // asked while already at work (a movie was just added, or the app came back to the front): go round once more afterwards
   backfilling = true;
-  let filled = 0;
+  let filled = 0, down = false;   // down: the database can't be reached just now, so nothing more is asked of it
   try {
     for (const r of ratings.filter(x => !x.full)) {
-      try { applyDetails(r.id, await fetchDetails(r.id)); filled++; }
-      catch (e) { if (e.kind === 'missing') { r.full = true; persist(); } else break; }
+      try { applyDetails(r.id, await soon(fetchDetails(r.id))); filled++; }
+      catch (e) { if (e.kind === 'missing') { r.full = true; persist(); } else { down = true; break; } }
     }
-    for (const w of watch.filter(x => !x.full)) {
-      try { const d = await fetchDetails(w.id); Object.assign(w, { title: d.title, year: d.year ?? w.year, poster: d.poster ?? w.poster, genres: d.genres, overview: d.overview || w.overview || '', full: true }); persistWatch(); filled++; }
-      catch (e) { if (e.kind === 'missing') { w.full = true; persistWatch(); } else break; }
+    if (!down) for (const w of watch.filter(x => !x.full)) {
+      try { const d = await soon(fetchDetails(w.id)); Object.assign(w, { title: d.title, year: d.year ?? w.year, poster: d.poster ?? w.poster, genres: d.genres, overview: d.overview || w.overview || '', full: true, runtime: d.runtime, rtAt: new Date().toISOString() }); persistWatch(); filled++; paintTime(w); }
+      catch (e) { if (e.kind === 'missing') { w.full = true; w.rtAt = new Date().toISOString(); persistWatch(); } else { down = true; break; } }
+    }
+    // Running times, in the order the list shows its movies, so the rows in view fill in first. Only the time is asked for and only the time is kept.
+    if (!down) for (const w of watchSorted().sort((a, b) => !!b.star - !!a.star).filter(wantsTime)) {
+      if (!watch.includes(w)) continue;   // taken off the list in the meantime
+      try { w.runtime = minutes((await soon(tmdb(`/movie/${w.id}`, { language: 'en-US' }))).runtime); }
+      catch (e) { if (e.kind !== 'missing') { down = true; break; } }
+      w.rtAt = new Date().toISOString(); LS.set(K.watch, watch); paintTime(w);   // saved quietly: if the phone has no room, the time is simply looked up again next time
     }
   } finally { backfilling = false; }
   // show the new posters, unless that would interrupt typing or an open sheet
   const busy = sheets.classList.contains('open') || /^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '');
   if (filled && !busy && ['rate', 'log', 'recent', 'watch'].includes(document.body.dataset.view)) { top().scroll = viewEl.scrollTop; render(); }
+  if (backfillAgain) { backfillAgain = false; backfill(); }
 }
 
 /* ================================================================== posters */
@@ -504,12 +540,12 @@ document.addEventListener('error', e => {
   el.replaceWith(s);
 }, true);
 
-function rowHTML(m, { size = 'm', word = false, genre = false, under = '', note = '' } = {}) {
-  const r = m.rating;
+function rowHTML(m, { size = 'm', word = false, genre = false, under = '', note = '', time = false } = {}) {
+  const r = m.rating, y = yearLine(m, time);
   const g = note ? `<span class="g">${esc(note)}</span>` : genre && m.genres && m.genres.length ? `<span class="g">${esc(m.genres.slice(0, 3).join(', '))}</span>` : '';
   return `<button type="button" class="mrow" data-id="${esc(m.id)}">
     ${poster(m.poster, m.title, size)}
-    <span class="tx"><span class="t">${esc(m.title)}</span>${m.year ? `<span class="y">${esc(m.year)}</span>` : ''}${g}</span>
+    <span class="tx"><span class="t">${esc(m.title)}</span>${y ? `<span class="y">${esc(y)}</span>` : ''}${g}</span>
     ${r ? `<span class="rt r${r}">${chipHTML(r)}${under ? `<span class="w">${esc(under)}</span>` : word ? `<span class="w">${esc(nameOf(r))}</span>` : ''}</span>` : m.onList ? `<span class="ck" title="On your watchlist">${ICON.check}</span>` : ''}
   </button>`;
 }
@@ -745,10 +781,10 @@ async function restore(fileList) {
     else if (job.kind === 'watch') {
       const old = watch.find(w => w.id === id);
       if (byId(id)) { /* rated since: it stays off the watchlist */ }
-      else if (old) fill(old, d ? { overview: d.overview || old.overview || '' } : {});   // already on the watchlist: keep its star and date, fill in what's missing
+      else if (old) fill(old, d ? { overview: d.overview || old.overview || '', runtime: d.runtime, rtAt: new Date().toISOString() } : {});   // already on the watchlist: keep its star and date, fill in what's missing
       else {
         watch.push({ id, title: (d && d.title) || row.title, year: (d && d.year) ?? row.year ?? null, poster: (d && d.poster) ?? null,
-          genres: d ? d.genres : [], overview: (d && d.overview) || '', added: row.at || new Date(stamp - done * 1000).toISOString(), full: !!d, star: !!row.star });
+          genres: d ? d.genres : [], overview: (d && d.overview) || '', added: row.at || new Date(stamp - done * 1000).toISOString(), full: !!d, star: !!row.star, ...(d ? { runtime: d.runtime, rtAt: new Date().toISOString() } : {}) });
         addedW++;
       }
     } else {
@@ -1250,7 +1286,7 @@ function watchGroups() {
     const g = groups[groups.length - 1];
     if (g && !g.star && g.year === year) g.items.push(w); else groups.push({ year, items: [w] });
   }
-  const row = w => `<li class="wrow">${rowHTML({ ...w, rating: (byId(w.id) || {}).rating }, { genre: true })}<button type="button" class="star${w.star ? ' on' : ''}" data-star="${esc(w.id)}" aria-pressed="${!!w.star}" aria-label="${w.star ? 'Unstar' : 'Star'} ${esc(w.title)}">${ICON.star}</button></li>`;
+  const row = w => `<li class="wrow">${rowHTML({ ...w, rating: (byId(w.id) || {}).rating }, { genre: true, time: true })}<button type="button" class="star${w.star ? ' on' : ''}" data-star="${esc(w.id)}" aria-pressed="${!!w.star}" aria-label="${w.star ? 'Unstar' : 'Star'} ${esc(w.title)}">${ICON.star}</button></li>`;
   return groups.map(g => `<div class="sec${g.star ? ' starred' : ''}">${g.star ? `<span class="si">${ICON.star}</span><span class="nm">Starred</span>` : `<span class="nm">${g.year ?? 'Year unknown'}</span>`}<span class="ct">${g.items.length}</span></div>
     <ul class="list">${g.items.map(row).join('')}</ul>`).join('');
 }
@@ -1368,6 +1404,7 @@ history.replaceState({ d: 0 }, '');
 render();
 backfill();
 window.addEventListener('online', backfill);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) backfill(); });   // back in front: a running time the database didn't have yesterday may be there today
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }
