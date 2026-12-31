@@ -151,6 +151,7 @@ body[data-view=edit] #tabs,body[data-view=track] #tabs,body[data-view=install] #
 .track .scroll{overflow-y:auto;overscroll-behavior:contain;padding-bottom:12px}
 .ex{padding:14px 20px 6px}
 .ex+.ex{border-top:1px solid var(--line)}
+.ex.one{padding-bottom:12px}   /* a max test: with no “+ Add set” under its one row, the row keeps its distance from the rule below */
 .exh{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:12px;padding:0 0 8px}
 .exh .n{font-size:19px;font-weight:500;line-height:1.2}
 .exh .tg{font-size:14px;color:var(--ink-2);white-space:nowrap;font-variant-numeric:tabular-nums lining-nums}
@@ -267,12 +268,12 @@ body[data-view=edit] #tabs,body[data-view=track] #tabs,body[data-view=install] #
 .grid .r::after{content:'';position:absolute;left:4px;right:4px;bottom:0;height:1px;background:var(--line)}
 .grid .r.q::after{display:none}   /* no rule against a marked row */
 .grid .c{white-space:nowrap}
-.grid .c::before,.grid .c::after{visibility:hidden}   /* every number is set to the same width, so that figures stand under figures and points under points: */
-.grid .c.w::after{content:'.5'}                          /* a whole number keeps room for a half after it, */
+.grid .c::before,.grid .c::after{visibility:hidden}   /* every number in a column is set to the same width, so that figures stand under figures: */
+.grid .c[data-f]::after{content:attr(data-f)}            /* a number keeps room after it for the decimals another in its column has (102 above 102.5), */
 .grid .c[data-l="1"]::before{content:'0'}                /* and a shorter number keeps room in front for the figures it lacks */
 .grid .c[data-l="2"]::before{content:'00'}
 .grid .c[data-l="3"]::before{content:'000'}
-.grid .long .r{font-size:13px;letter-spacing:-.01em}   /* once the table reaches 100 kg its numbers are a figure longer (102.5): set a little smaller, so that neighbours keep their distance */
+.grid .long .r{font-size:13px;letter-spacing:-.01em}   /* weights of more than three figures (1,000 kg and up) are set a little smaller, so that neighbours keep their distance */
 .grid .long .c.t{font-size:14px}
 .grid .c.t{font-weight:500}
 .grid .r.goal{background:color-mix(in srgb,var(--acc) 13%,transparent);box-shadow:inset 0 0 0 1.5px var(--acc)}
@@ -352,7 +353,7 @@ body[data-view=edit] #tabs,body[data-view=track] #tabs,body[data-view=install] #
   .grid .r::after{left:8px;right:8px}
   .grid .long .r,.grid .long .c.t{font-size:17px;letter-spacing:0}
 }
-@media (min-width:700px) and (max-width:799px) and (min-height:500px){.grid .long .r,.grid .long .c.t{font-size:15.5px}}   /* the narrowest iPad held upright: three-figure weights a touch smaller, to keep their distance */
+@media (min-width:700px) and (max-width:799px) and (min-height:500px){.grid .long .r,.grid .long .c.t{font-size:15.5px}}   /* the narrowest iPad held upright: those long weights a touch smaller still */
 
 /* ---------- the one piece of show: a finished workout drops into History */
 #pop{position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:var(--bg);pointer-events:none;opacity:0;transition:opacity .16s,background-color .3s}
@@ -423,6 +424,7 @@ const MAX_SUPERSET = 3;
 const pairedWithNext = (exs, i) => !!(exs[i] && exs[i + 1] && exs[i].supersetWith && exs[i].supersetWith === exs[i + 1].id);
 const pairedWithPrev = (exs, i) => i > 0 && pairedWithNext(exs, i - 1);
 const tidyPairs = exs => {   // drop links to an exercise that is no longer right below, and never let a superset run past three
+  exs.forEach((e, i) => { if (e.supersetWith && (e.max || (exs[i + 1] && exs[i + 1].max))) e.supersetWith = null; });   // a max test is done on its own, never in a superset
   exs.forEach((e, i) => { if (e.supersetWith && !(exs[i + 1] && exs[i + 1].id === e.supersetWith)) e.supersetWith = null; });
   let n = 1;
   exs.forEach((e, i) => { if (pairedWithNext(exs, i)) { if (n >= MAX_SUPERSET) { e.supersetWith = null; n = 1; } else n++; } else n = 1; });
@@ -438,7 +440,8 @@ const NEXT_UNIT = { lb: 'kg', kg: 'bw', bw: 'lb' };
 const unitText = u => u === 'bw' ? 'bodyweight' : u;
 const convert = (w, from, to) => w == null || from === to ? w : from === 'bw' || to === 'bw' ? null : Math.round((from === 'kg' ? w * 2.2046226 : w / 2.2046226) * 10) / 10;
 const repsText = e => e.reps ? (e.repsHigh && e.repsHigh > e.reps ? `${e.reps}–${e.repsHigh}` : String(e.reps)) : '–';
-const targetText = t => t.timed ? `${t.sets} × time` : `${t.sets} × ${repsText(t)}`;
+// A max test (max: true on an exercise) is a single all-out set to hold against the PR table: no number of sets and no rep range to plan.
+const targetText = t => t.max ? 'Max' : t.timed ? `${t.sets} × time` : `${t.sets} × ${repsText(t)}`;
 // A timed exercise (a run, a row) records minutes and seconds for each set instead of weight and reps.
 const fmtTime = secs => { if (secs == null) return ''; secs = Math.max(0, Math.round(secs)); const p = n => String(n).padStart(2, '0'); const h = Math.floor(secs / 3600), m = Math.floor(secs % 3600 / 60), s = secs % 60; return h ? `${h}:${p(m)}:${p(s)}` : `${m}:${p(s)}`; };
 const parseTime = v => { const t = String(v ?? '').trim(); if (!t || !/^\d+(\.\d+)?(:\d+(\.\d+)?){0,2}$/.test(t)) return null; const n = t.split(':').map(Number); const secs = n.length === 3 ? n[0] * 3600 + n[1] * 60 + n[2] : n.length === 2 ? n[0] * 60 + n[1] : n[0]; return secs > 0 ? Math.round(secs) : null; };
@@ -491,12 +494,12 @@ function bump(changes) { if (changes) { meta.unsaved = (meta.unsaved || 0) + cha
    2 to 8 reps: 95% of it for 2, then 2.5% less for each rep more, down to 80% for 8. */
 const LIFTS = [['bench', 'Bench'], ['squat', 'Squat'], ['row', 'Row'], ['incline', 'Incline'], ['deadlift', 'Deadlift']];
 const REPS = [[2, 950], [3, 925], [4, 900], [5, 875], [6, 850], [7, 825], [8, 800]];   // reps, and thousandths of the training max
-const PR_MAX = 1500, PR_PAD = 10;   // the largest number taken, and how many rows are listed beyond the training max and the goal
-const PR_UNIT = 'kg', PR_STEP = 2.5;   // the table is in kilograms; rows are 2.5 kg apart and every weight is rounded to 2.5 kg, the smallest step kilogram plates allow
+const PR_MAX = 1500, PR_PAD = 25;   // the largest number taken, and how many rows are listed beyond the training max and the goal
+const PR_UNIT = 'kg', PR_STEP = 1;   // the table is in kilograms and moves a kilogram at a time: rows are 1 kg apart and every weight is rounded to the nearest kilogram
 const prMark = v => { const n = num(v); return n != null && n > 0 && n <= PR_MAX ? Math.round(n * 100) / 100 : null; };
-// A share of a training max, rounded to the nearest step, a half going up. Worked in whole numbers, so that 87.5% of 110 is exactly 96.25 and becomes 97.5.
+// A share of a training max, rounded to the nearest step, a half going up. Worked in whole numbers, so that 92.5% of 100 is exactly 92.5 and becomes 93.
 const repWeight = (tm, p, step) => { const s = Math.round(step * 100) * 1000; return Math.floor((Math.round(tm * 100) * p + s / 2) / s) * step; };
-// The rows to list: every step from ten below the lower of the two marks to ten above the higher, and the marks themselves when they fall between steps.
+// The rows to list: every step from twenty-five below the lower of the two marks to twenty-five above the higher, and the marks themselves when they fall between steps.
 function prRows(tm, goal, step) {
   const marks = [tm, goal].filter(v => v != null);
   if (!marks.length) return [];
@@ -538,10 +541,10 @@ const exerciseNames = () => { const seen = new Map(); for (const r of routines) 
 function refreshNames() { $('#exnames').innerHTML = exerciseNames().map(n => `<option value="${esc(n)}"></option>`).join(''); }
 
 // What you lifted last time for an exercise, set by set, from any routine.
-function lastSets(name) {
+function lastSets(name, max = false) {   // a max test looks back to the last max test of that exercise; anything else, to the last time it was done for sets and reps
   const key = fold(name);
   if (!key) return [];
-  for (const w of sortedWorkouts()) { const e = w.exercises.find(x => fold(x.name) === key); if (e && e.sets.length) return e.sets.map(s => ({ weight: s.weight ?? null, reps: s.reps ?? null, unit: s.unit || w.unit || settings.unit, secs: s.secs ?? null })); }
+  for (const w of sortedWorkouts()) { const e = w.exercises.find(x => fold(x.name) === key && !!x.max === max); if (e && e.sets.length) return e.sets.map(s => ({ weight: s.weight ?? null, reps: s.reps ?? null, unit: s.unit || w.unit || settings.unit, secs: s.secs ?? null })); }
   return [];
 }
 
@@ -637,12 +640,12 @@ function csvOf(header, rows) {
 }
 function workoutsCSV() {
   const rows = [];
-  for (const w of sortedWorkouts()) for (const e of w.exercises) e.sets.forEach((s, i) => rows.push([localDay(w.started), localTime(w.started), w.name, e.name, i + 1, ...(s.secs != null ? ['', '', '', fmtTime(s.secs)] : [fmtNum(s.weight), s.reps ?? '', unitText(s.unit || w.unit || settings.unit), '']), minutes(w.started, w.finished || w.started)]));
+  for (const w of sortedWorkouts()) for (const e of w.exercises) e.sets.forEach((s, i) => rows.push([localDay(w.started), localTime(w.started), w.name, e.name, e.max ? 'Max' : i + 1, ...(s.secs != null ? ['', '', '', fmtTime(s.secs)] : [fmtNum(s.weight), s.reps ?? '', unitText(s.unit || w.unit || settings.unit), '']), minutes(w.started, w.finished || w.started)]));
   return csvOf(['Date', 'Time', 'Routine', 'Exercise', 'Set', 'Weight', 'Reps', 'Unit', 'Duration', 'Workout Minutes'], rows);
 }
 function routinesCSV() {
   const rows = [];
-  for (const r of sortedRoutines()) r.exercises.forEach((e, i) => rows.push([r.name, i + 1, e.name, e.sets, e.timed ? '' : e.reps ? repsText(e).replace('–', '-') : '', pairedWithNext(r.exercises, i) ? 'with next' : '', e.timed ? 'time' : 'weight', restSecs(r.restSets) ?? '', restSecs(r.restEx) ?? '', restSecs(e.restSets) ?? '', restSecs(e.restAfter) ?? '']));
+  for (const r of sortedRoutines()) r.exercises.forEach((e, i) => rows.push([r.name, i + 1, e.name, e.max ? 1 : e.sets, e.timed || e.max ? '' : e.reps ? repsText(e).replace('–', '-') : '', pairedWithNext(r.exercises, i) ? 'with next' : '', e.max ? 'max' : e.timed ? 'time' : 'weight', restSecs(r.restSets) ?? '', restSecs(r.restEx) ?? '', restSecs(e.restSets) ?? '', restSecs(e.restAfter) ?? '']));
   return csvOf(['Routine', 'Order', 'Exercise', 'Sets', 'Reps', 'Superset', 'Type', 'Rest Between Sets (sec)', 'Rest Between Exercises (sec)', 'Own Rest Between Sets (sec)', 'Own Rest After (sec)'], rows);
 }
 function prCSV() {
@@ -713,8 +716,9 @@ function readBackup(text) {
       const unit = /kg/i.test(u) ? 'kg' : /body|bw/i.test(u) ? 'bw' : 'lb';
       if (!map.has(key)) map.set(key, { id: 'w' + uid(), routineId: null, name, started: started.toISOString(), finished: null, unit: unit === 'bw' ? 'lb' : unit, mins: iMin >= 0 ? num(r[iMin]) : null, exercises: [] });
       const w = map.get(key);
-      let e = w.exercises.find(x => fold(x.name) === fold(ex));
-      if (!e) { e = { name: ex, sets: [] }; w.exercises.push(e); }
+      const isMax = /^\s*max/i.test(String(r[iSet] ?? ''));   // a max test's one set is written "Max" where the set number goes
+      let e = w.exercises.find(x => fold(x.name) === fold(ex) && !!x.max === isMax);
+      if (!e) { e = { name: ex, ...(isMax ? { max: true } : {}), sets: [] }; w.exercises.push(e); }
       if (secs != null) { e.timed = true; e.sets.push({ secs }); }
       else e.sets.push({ weight: unit === 'bw' ? null : iW >= 0 ? num(r[iW]) : null, reps: Math.round(reps), unit });
     }
@@ -729,12 +733,13 @@ function readBackup(text) {
     const g = map.get(fold(name));   // a routine's rest times are written on each of its rows: the first one that has them is read
     if (iRS >= 0 && g.restSets == null) g.restSets = restCell(r[iRS]);
     if (iRX >= 0 && g.restEx == null) g.restEx = restCell(r[iRX]);
-    const timed = (iTy >= 0 && /time|yes|true/i.test(String(r[iTy] ?? ''))) || (iRe >= 0 && /^time/i.test(String(r[iRe] ?? '').trim()));
-    const rr = iRe >= 0 && !timed ? parseReps(r[iRe]) : { reps: null, repsHigh: null };
-    map.get(fold(name)).rows.push({ order: iO >= 0 ? num(r[iO]) ?? 1e9 : map.get(fold(name)).rows.length, name: ex, sets: Math.min(MAX_SETS, Math.max(1, Math.round(iSets >= 0 ? num(r[iSets]) ?? 3 : 3))), reps: rr.reps, repsHigh: rr.repsHigh, timed, pair: iSS >= 0 && /next|yes|true|1|a/i.test(String(r[iSS] ?? '').trim()), restSets: iOS >= 0 ? restCell(r[iOS]) : null, restAfter: iOA >= 0 ? restCell(r[iOA]) : null });
+    const max = (iTy >= 0 && /^\s*max/i.test(String(r[iTy] ?? ''))) || (iRe >= 0 && /^max/i.test(String(r[iRe] ?? '').trim()));   // a max test: Type (or Reps) says max
+    const timed = !max && ((iTy >= 0 && /time|yes|true/i.test(String(r[iTy] ?? ''))) || (iRe >= 0 && /^time/i.test(String(r[iRe] ?? '').trim())));
+    const rr = iRe >= 0 && !timed && !max ? parseReps(r[iRe]) : { reps: null, repsHigh: null };
+    map.get(fold(name)).rows.push({ order: iO >= 0 ? num(r[iO]) ?? 1e9 : map.get(fold(name)).rows.length, name: ex, sets: max ? 1 : Math.min(MAX_SETS, Math.max(1, Math.round(iSets >= 0 ? num(r[iSets]) ?? 3 : 3))), reps: rr.reps, repsHigh: rr.repsHigh, timed, max, pair: iSS >= 0 && /next|yes|true|1|a/i.test(String(r[iSS] ?? '').trim()), restSets: iOS >= 0 ? restCell(r[iOS]) : null, restAfter: iOA >= 0 ? restCell(r[iOA]) : null });
   }
   return { kind: 'routines', items: [...map.values()].map(g => {
-    const exercises = g.rows.sort((a, b) => a.order - b.order).map(x => ({ id: 'e' + uid(), name: x.name, sets: x.sets, reps: x.reps, repsHigh: x.repsHigh, ...(x.timed ? { timed: true } : {}), ...(x.restSets ? { restSets: x.restSets } : {}), ...(x.restAfter ? { restAfter: x.restAfter } : {}), supersetWith: null, pair: x.pair }));
+    const exercises = g.rows.sort((a, b) => a.order - b.order).map(x => ({ id: 'e' + uid(), name: x.name, sets: x.sets, reps: x.reps, repsHigh: x.repsHigh, ...(x.timed ? { timed: true } : {}), ...(x.max ? { max: true } : {}), ...(x.restSets ? { restSets: x.restSets } : {}), ...(x.restAfter ? { restAfter: x.restAfter } : {}), supersetWith: null, pair: x.pair }));
     exercises.forEach((e, i) => { if (e.pair && exercises[i + 1]) e.supersetWith = exercises[i + 1].id; delete e.pair; });
     tidyPairs(exercises);   // at most three to a superset
     return { id: 'r' + uid(), name: g.name, created: new Date().toISOString(), updated: new Date().toISOString(), exercises, restSets: g.restSets, restEx: g.restEx, ...(iRS >= 0 || iRX >= 0 ? { hasRest: true } : {}), ...(iOS >= 0 || iOA >= 0 ? { hasOwnRest: true } : {}) };
@@ -801,10 +806,10 @@ function startWorkout(r) {
   active = {
     id: 'w' + uid(), routineId: r.id, name: r.name, started: new Date().toISOString(), unit: settings.unit, groups, ...(rest.sets || rest.ex ? { rest } : {}),
     exercises: r.exercises.map(e => {
-      const last = lastSets(e.name);
-      const n = Math.max(1, e.sets || 1), timed = !!e.timed;
+      const max = !!e.max, timed = !!e.timed && !max, n = max ? 1 : Math.max(1, e.sets || 1);   // a max test is one set, whatever the routine once planned for it
+      const last = lastSets(e.name, max);
       const own = { sets: restSecs(e.restSets), after: restSecs(e.restAfter) };
-      return { name: e.name, timed, ...(own.sets || own.after ? { rest: own } : {}), target: { sets: n, reps: e.reps ?? null, repsHigh: e.repsHigh ?? null, timed }, sets: Array.from({ length: n }, (_, i) => {
+      return { name: e.name, timed, ...(max ? { max: true } : {}), ...(own.sets || own.after ? { rest: own } : {}), target: { sets: n, reps: max ? null : e.reps ?? null, repsHigh: max ? null : e.repsHigh ?? null, timed, ...(max ? { max: true } : {}) }, sets: Array.from({ length: n }, (_, i) => {
         const l = last[Math.min(i, last.length - 1)] || null;   // last time's numbers, if they were the same kind
         if (timed) return { min: '', sec: '', done: false, last: l && l.secs != null ? { secs: l.secs } : null };
         return { weight: '', reps: '', unit: (l && l.reps != null && l.unit) || settings.unit, done: false, last: l && l.reps != null ? l : null };
@@ -837,7 +842,7 @@ function plannedRest(ei, si) {
   return active.exercises.some((e, i) => !g.includes(i) && open(i)) ? own('after') ?? restSecs(r.ex) : null;
 }
 async function finishWorkout() {
-  const per = active.exercises.map((e, i) => ({ i, name: e.name, ...(e.timed ? { timed: true } : {}), sets: e.sets.filter(s => s.done || (e.timed ? typedTime(s) != null : String(s.reps).trim() !== '')).map(s => setValues(s, e)).filter(s => e.timed ? s.secs != null : s.reps != null) }));
+  const per = active.exercises.map((e, i) => ({ i, name: e.name, ...(e.timed ? { timed: true } : {}), ...(e.max ? { max: true } : {}), sets: e.sets.filter(s => s.done || (e.timed ? typedTime(s) != null : String(s.reps).trim() !== '')).map(s => setValues(s, e)).filter(s => e.timed ? s.secs != null : s.reps != null) }));
   const kept = per.filter(e => e.sets.length);
   for (const g of active.groups || []) { const k = g.map(i => kept.find(e => e.i === i)).filter(Boolean); for (let n = 0; n < k.length - 1; n++) k[n].superset = true; }   // superset: true means "done with the next one" 
   const done = kept.map(({ i, ...e }) => e);
@@ -1011,10 +1016,10 @@ const VIEWS = {
     const block = (g, gi) => {
       if (g.length === 1) {
         const ei = g[0], e = active.exercises[ei];
-        return `<div class="ex" data-g="${gi}">
+        return `<div class="ex${e.max ? ' one' : ''}" data-g="${gi}">
           <div class="exh"><span class="n">${esc(e.name)}</span><span class="tg">${targetText(e.target)}</span></div>
           ${e.sets.map((s, si) => setRow(e, ei, s, si, '')).join('')}
-          <button type="button" class="addset">+ Add set</button>
+          ${e.max ? '' : '<button type="button" class="addset">+ Add set</button>'}
         </div>`;
       }
       const TAGS = 'ABC', ms = g.map(ei => active.exercises[ei]);   // two or three exercises, done in rounds: A, B(, C), then A again
@@ -1084,6 +1089,7 @@ const VIEWS = {
         const gEl = add.closest('.ex'), gi = +gEl.dataset.g, g = active.groups[gi];
         for (const ei of g) {
           const ex = active.exercises[ei], prev = ex.sets[ex.sets.length - 1];
+          if (ex.max) continue;   // a max test stays one set
           if (ex.timed) { const secs = prev ? typedTime(prev) ?? (prev.last ? prev.last.secs : null) : null; ex.sets.push({ min: '', sec: '', done: false, last: secs != null ? { secs } : null }); continue; }
           ex.sets.push({ weight: '', reps: '', unit: prev ? prev.unit : settings.unit, done: false, last: prev ? { weight: num(prev.weight) ?? lastWeight(prev), reps: num(prev.reps) ?? (prev.last ? prev.last.reps : null), unit: prev.unit || settings.unit } : null });
         }
@@ -1123,14 +1129,14 @@ const VIEWS = {
     const restText = (e, i) => {
       const last = i === r.exercises.length - 1;
       const part = (own, usual, word) => restSecs(own) ? `<b>${fmtTime(restSecs(own))} ${word}</b>` : restSecs(usual) ? `${fmtTime(restSecs(usual))} ${word}` : '';
-      return [part(e.restSets, r.restSets, 'between sets'), last ? '' : part(e.restAfter, r.restEx, 'after')].filter(Boolean).join(' · ') || '–';
+      return [e.max ? '' : part(e.restSets, r.restSets, 'between sets'), last ? '' : part(e.restAfter, r.restEx, 'after')].filter(Boolean).join(' · ') || '–';   // a max test is one set: nothing between sets
     };
     const row = (e, i) => { const head = pairedWithNext(r.exercises, i) && !pairedWithPrev(r.exercises, i); return `<li class="exc${head ? ' pair-a' : pairedWithPrev(r.exercises, i) ? ' pair-b' : ''}" data-i="${i}">
       ${head ? `<span class="pairtag">Superset${groupAt(r.exercises, i).length > 2 ? ' of three' : ''}</span>` : ''}
       <div class="l1"><input class="field" type="text" list="exnames" value="${esc(e.name)}" placeholder="Exercise" autocapitalize="words" autocorrect="off" enterkeyhint="done" data-k="name" aria-label="Exercise ${i + 1}"><button type="button" class="icon-btn" data-opt aria-label="Options for exercise ${i + 1}">${ICON.more}</button></div>
-      <div class="l2"><label>Sets</label><div class="slider" data-sets style="--p:${(Math.min(MAX_SETS, Math.max(1, e.sets)) - 1) / (MAX_SETS - 1)}"><div class="rail"><div class="fill"></div></div><div class="ticks">${'<i></i>'.repeat(MAX_SETS)}</div><div class="thumb">${Math.min(MAX_SETS, Math.max(1, e.sets))}</div><input type="range" min="1" max="${MAX_SETS}" step="1" value="${Math.min(MAX_SETS, Math.max(1, e.sets))}" data-k="sets" aria-label="Sets for exercise ${i + 1}"></div></div>
+      ${e.max ? '<div class="l3 tm"><label>Max</label><span class="tx">One set to test your max against the PR tab</span></div>' : `<div class="l2"><label>Sets</label><div class="slider" data-sets style="--p:${(Math.min(MAX_SETS, Math.max(1, e.sets)) - 1) / (MAX_SETS - 1)}"><div class="rail"><div class="fill"></div></div><div class="ticks">${'<i></i>'.repeat(MAX_SETS)}</div><div class="thumb">${Math.min(MAX_SETS, Math.max(1, e.sets))}</div><input type="range" min="1" max="${MAX_SETS}" step="1" value="${Math.min(MAX_SETS, Math.max(1, e.sets))}" data-k="sets" aria-label="Sets for exercise ${i + 1}"></div></div>
       ${e.timed ? '<div class="l3 tm"><label>Time</label><span class="tx">Minutes and seconds are recorded for each set</span></div>'
-        : `<div class="l3"><label for="r${i}">Reps</label><input class="num" id="r${i}" type="text" inputmode="numeric" value="${esc(e.reps ?? '')}" placeholder="–" data-k="reps" aria-label="Reps, or the low end of a range"><span class="to">to</span><input class="num" type="text" inputmode="numeric" value="${esc(e.repsHigh ?? '')}" placeholder="–" data-k="repsHigh" aria-label="High end of the rep range, optional"><span class="hint">optional</span></div>`}
+        : `<div class="l3"><label for="r${i}">Reps</label><input class="num" id="r${i}" type="text" inputmode="numeric" value="${esc(e.reps ?? '')}" placeholder="–" data-k="reps" aria-label="Reps, or the low end of a range"><span class="to">to</span><input class="num" type="text" inputmode="numeric" value="${esc(e.repsHigh ?? '')}" placeholder="–" data-k="repsHigh" aria-label="High end of the rep range, optional"><span class="hint">optional</span></div>`}`}
       <button type="button" class="l4" data-xrest aria-label="Rest for exercise ${i + 1}"><span class="lb">Rest</span><span class="v">${restText(e, i)}</span>${ICON.fwd}</button>
     </li>`; };
     viewEl.innerHTML = `<section class="editor">
@@ -1166,8 +1172,8 @@ const VIEWS = {
     const restSheet = i => {
       const ex = r.exercises[i], last = i === r.exercises.length - 1;
       openSheet(`${head(`Rest for ${ex.name.trim() || `exercise ${i + 1}`}`)}
-        <div class="rests" id="xrests">${restRow('restSets', 'Between sets', ex.restSets, r.restSets)}${last ? '' : restRow('restAfter', 'After the last set', ex.restAfter, r.restEx)}</div>
-        <p class="foot">Just for this exercise. A time left empty follows the routine’s, shown in grey.${last ? ' It is the last exercise, so there is no rest after it.' : ''}</p>`, el => bindRests($('#xrests', el), ex, paintRests));
+        <div class="rests" id="xrests">${ex.max ? '' : restRow('restSets', 'Between sets', ex.restSets, r.restSets)}${last ? '' : restRow('restAfter', ex.max ? 'After the set' : 'After the last set', ex.restAfter, r.restEx)}</div>
+        <p class="foot">${ex.max && last ? 'A max test is a single set, and this is the last exercise, so there is no rest to set.' : `Just for this exercise. A time left empty follows the routine’s, shown in grey.${ex.max ? ' A max test is a single set, so there is no rest between sets.' : ''}${last ? ' It is the last exercise, so there is no rest after it.' : ''}`}</p>`, el => bindRests($('#xrests', el), ex, paintRests));
     };
     exs.addEventListener('input', e => {
       const inp = e.target.closest('input[data-k]'); if (!inp) return;
@@ -1206,17 +1212,19 @@ const VIEWS = {
       const i = +b.closest('.exc').dataset.i, ex = r.exercises[i];
       const g = groupAt(r.exercises, i), inSet = g.length > 1, lastI = g[g.length - 1];
       const after = r.exercises[lastI + 1], ga = after ? groupAt(r.exercises, lastI + 1) : [];   // the exercise below this one, or below its superset
-      const total = g.length + ga.length, canJoin = !!after && total <= MAX_SUPERSET;
+      const total = g.length + ga.length, canJoin = !!after && total <= MAX_SUPERSET && !after.max;
       const nm = x => x && x.name.trim() ? esc(x.name.trim()) : 'the next exercise';
-      const joinSub = canJoin ? `Alternate sets of the ${total === 3 ? 'three' : 'two'}` : after ? (inSet ? 'A superset can have three exercises at most' : 'That one is already in a superset of three') : 'Add an exercise below it first';
+      const joinSub = canJoin ? `Alternate sets of the ${total === 3 ? 'three' : 'two'}` : after && after.max ? 'That one is a max test, done on its own' : after ? (inSet ? 'A superset can have three exercises at most' : 'That one is already in a superset of three') : 'Add an exercise below it first';
       const edge = inSet && g.length > 2 && (i === g[0] || i === lastI);   // the first or last of three can step out and leave the other two together
       openSheet(`${head(ex.name.trim() || `Exercise ${i + 1}`)}
-        ${!inSet ? `<button type="button" class="item" data-pair ${canJoin ? '' : 'disabled'}><span class="l">Superset with ${nm(after)}</span><span class="s">${joinSub}</span></button>`
+        ${ex.max ? '' : !inSet ? `<button type="button" class="item" data-pair ${canJoin ? '' : 'disabled'}><span class="l">Superset with ${nm(after)}</span><span class="s">${joinSub}</span></button>`
           : `${g.length < MAX_SUPERSET ? `<button type="button" class="item" data-pair ${canJoin ? '' : 'disabled'}><span class="l">Add ${nm(after)} to the superset</span><span class="s">${joinSub}</span></button>` : ''}
             ${edge ? '<button type="button" class="item" data-out><span class="l">Take this one out of the superset</span><span class="s">The other two stay a superset</span></button>' : ''}
             <button type="button" class="item" data-split><span class="l">Split the superset</span><span class="s">Back to one exercise at a time</span></button>`}
-        ${ex.timed ? '<button type="button" class="item" data-timed><span class="l">Track weight and reps instead</span><span class="s">Back to weight × reps for each set</span></button>'
+        ${ex.max ? '<button type="button" class="item" data-max><span class="l">Plan sets and reps instead</span><span class="s">Back to a number of sets and a rep range</span></button>'
+          : `${ex.timed ? '<button type="button" class="item" data-timed><span class="l">Track weight and reps instead</span><span class="s">Back to weight × reps for each set</span></button>'
           : '<button type="button" class="item" data-timed><span class="l">Track time instead of reps</span><span class="s">Minutes and seconds for each set, like a run or a row</span></button>'}
+        <button type="button" class="item" data-max><span class="l">Make it a max test</span><span class="s">A single set to test your max against the PR tab, with no sets or reps to plan</span></button>`}
         <button type="button" class="item" data-mv="-1" ${i === 0 ? 'disabled' : ''}><span class="l">Move up</span></button>
         <button type="button" class="item" data-mv="1" ${i === r.exercises.length - 1 ? 'disabled' : ''}><span class="l">Move down</span></button>
         <button type="button" class="item danger" data-rm><span class="l">Remove from routine</span></button>`, el => {
@@ -1224,6 +1232,11 @@ const VIEWS = {
           if (ev.target.closest('[data-timed]')) {   // a timed exercise starts as one set, a run or a row; slide up for intervals
             ex.timed = !ex.timed; if (ex.timed) ex.sets = 1;
             saveRoutines(1); repaint(); closeSheet();
+          }
+          if (ev.target.closest('[data-max]')) {   // a max test: one set with nothing to plan, done on its own. Its sets and reps are kept, for when it goes back to being planned.
+            if (ex.max) delete ex.max;
+            else { ex.max = true; if (ex.timed) ex.timed = false; if (pairedWithPrev(r.exercises, i)) r.exercises[i - 1].supersetWith = null; ex.supersetWith = null; }
+            tidyPairs(r.exercises); saveRoutines(1); repaint(); closeSheet();
           }
           const mv = ev.target.closest('[data-mv]');
           if (mv && !mv.disabled) {
@@ -1247,7 +1260,7 @@ const VIEWS = {
     });
     $('#addex').addEventListener('click', () => {
       const prev = r.exercises[r.exercises.length - 1];
-      r.exercises.push({ id: 'e' + uid(), name: '', sets: 3, reps: prev && !prev.timed ? prev.reps : 8, repsHigh: prev && !prev.timed ? prev.repsHigh ?? null : null });
+      r.exercises.push({ id: 'e' + uid(), name: '', sets: 3, reps: prev && !prev.timed && !prev.max ? prev.reps : 8, repsHigh: prev && !prev.timed && !prev.max ? prev.repsHigh ?? null : null });   // a new exercise takes the reps of the one above, unless that one has none to show
       saveRoutines(); repaint();
       const last = $('.exc:last-child input[data-k=name]', exs);
       if (last) { last.focus(); last.scrollIntoView({ block: 'center' }); }
@@ -1296,13 +1309,18 @@ const VIEWS = {
       <div class="grid" id="grid"></div>
     </section>`;
     const grid = $('#grid');
-    const whole = v => String(Math.floor(v)).length;   // how many figures before the point
+    const figs = v => String(Math.floor(v)).length;   // how many figures before the point
+    const tail = v => { const t = fmtNum(v), i = t.indexOf('.'); return i < 0 ? 0 : t.length - i; };   // how many characters from the point on: 2 for 102.5, 0 for 102
     const paint = () => {
-      const rows = prRows(lift.tm, lift.goal, PR_STEP), most = Math.max(0, ...rows.map(r => Math.max(whole(r.tm), ...r.w.map(whole))));
-      const cell = (v, cls, role, label) => { const text = fmtNum(v), lead = Math.min(3, most - whole(v)); return `<span class="c${cls}${text.includes('.') ? '' : ' w'}" role="${role}"${lead > 0 ? ` data-l="${lead}"` : ''}${label ? ` aria-label="${label} ${text}"` : ''}>${text}</span>`; };
+      const rows = prRows(lift.tm, lift.goal, PR_STEP), most = Math.max(0, ...rows.map(r => Math.max(figs(r.tm), ...r.w.map(figs))));
+      const tmTail = Math.max(0, ...rows.map(r => tail(r.tm))), wTail = Math.max(0, ...rows.flatMap(r => r.w.map(tail)));   // the longest run of decimals among the training maxes (a mark such as 102.5), and among the weights
+      const cell = (v, cls, role, label, room) => {   // room: the decimals its column makes space for
+        const text = fmtNum(v), lead = Math.min(3, most - figs(v)), has = tail(v), fill = room > has ? (has ? '' : '.') + '0'.repeat(room - has - (has ? 0 : 1)) : '';
+        return `<span class="c${cls}" role="${role}"${lead > 0 ? ` data-l="${lead}"` : ''}${fill ? ` data-f="${fill}"` : ''}${label ? ` aria-label="${label} ${text}"` : ''}>${text}</span>`;
+      };
       grid.innerHTML = !rows.length ? `<p class="note">Enter a training max for ${esc(name)} to see its weights for 2 to 8 reps.</p>`
-        : `<div role="table"${most > 2 ? ' class="long"' : ''} aria-label="${esc(name)}: weights for 2 to 8 reps at each training max, in ${PR_UNIT}">${rows.map((r, i) => `<div class="r${r.is ? ' ' + r.is : ''}${r.is || (rows[i + 1] && rows[i + 1].is) || i === rows.length - 1 ? ' q' : ''}" role="row">${cell(r.tm, ' t', 'rowheader', '')}${r.w.map((w, j) => cell(w, '', 'cell', `${REPS[j][0]} reps:`)).join('')}</div>`).join('')}</div>
-          <p class="foot">Weights are rounded to the nearest ${PR_STEP} ${PR_UNIT}.</p>`;
+        : `<div role="table"${most + wTail > 3 ? ' class="long"' : ''} aria-label="${esc(name)}: weights for 2 to 8 reps at each training max, in ${PR_UNIT}">${rows.map((r, i) => `<div class="r${r.is ? ' ' + r.is : ''}${r.is || (rows[i + 1] && rows[i + 1].is) || i === rows.length - 1 ? ' q' : ''}" role="row">${cell(r.tm, ' t', 'rowheader', '', tmTail)}${r.w.map((w, j) => cell(w, '', 'cell', `${REPS[j][0]} reps:`, wTail)).join('')}</div>`).join('')}</div>
+          <p class="foot">Weights are rounded to the nearest ${PR_STEP === 1 ? 'kilogram' : `${PR_STEP} ${PR_UNIT}`}.</p>`;
     };
     paint();
     for (const field of ['tm', 'goal']) {
@@ -1331,7 +1349,7 @@ const VIEWS = {
     viewEl.innerHTML = `<section class="detail">
       <header class="bar"><button type="button" class="icon-btn" id="back" aria-label="Back">${ICON.back}</button><h2>${esc(w.name)}</h2><button type="button" class="icon-btn" id="more" aria-label="Workout options">${ICON.more}</button></header>
       <p class="when">${esc(longFmt.format(new Date(w.started)))}, ${esc(timeFmt.format(new Date(w.started)))} · ${minutes(w.started, w.finished || w.started)} min · ${plural(setCount(w), 'set', 'sets')}</p>
-      ${w.exercises.map((e, i) => `<div class="ex${i > 0 && w.exercises[i - 1].superset ? ' pair-b' : ''}">${e.superset && !(i > 0 && w.exercises[i - 1].superset) ? '<span class="pairtag">Superset</span>' : ''}<div class="exh"><span class="n">${esc(e.name)}</span></div>${e.sets.map((s, i) => `<div class="sl"><span class="i">${i + 1}</span>${
+      ${w.exercises.map((e, i) => `<div class="ex${i > 0 && w.exercises[i - 1].superset ? ' pair-b' : ''}">${e.superset && !(i > 0 && w.exercises[i - 1].superset) ? '<span class="pairtag">Superset</span>' : ''}<div class="exh"><span class="n">${esc(e.name)}</span>${e.max ? '<span class="tg">Max</span>' : ''}</div>${e.sets.map((s, i) => `<div class="sl"><span class="i">${i + 1}</span>${
         s.secs != null ? `<span>${fmtTime(s.secs)}</span><span class="x"></span><span></span>`
         : s.unit === 'bw' ? `<span><span class="u">bodyweight</span></span><span class="x">×</span><span>${esc(s.reps)}</span>`
         : `<span>${s.weight == null ? '–' : esc(fmtNum(s.weight))} <span class="u">${esc(s.unit || w.unit || settings.unit)}</span></span><span class="x">×</span><span>${esc(s.reps)}</span>`}</div>`).join('')}</div>`).join('')}
