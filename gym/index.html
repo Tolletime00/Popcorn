@@ -278,6 +278,8 @@ body[data-view=edit] #tabs,body[data-view=track] #tabs,body[data-view=install] #
 .grid .c.t{font-weight:500}
 .grid .r.goal{background:color-mix(in srgb,var(--acc) 13%,transparent);box-shadow:inset 0 0 0 1.5px var(--acc)}
 .grid .r.tm{background:var(--acc);box-shadow:none;color:#000;font-weight:500}
+.cols.one,.grid .one .r{grid-template-columns:minmax(0,1fr)}   /* Pull Up: one column of numbers, down the middle of the same rows */
+.grid .one{padding-bottom:40px}
 .pr .foot{padding:14px 24px 26px;font-size:13px;line-height:1.4;color:var(--ink-3);text-align:center}
 .pr .note{padding:44px 36px}
 @media (max-width:350px){.lifts{gap:4px}.lifts button{padding:0 4px;font-size:13px}.mark{padding:10px 12px 6px}.grid .r{font-size:14px}.cols span{font-size:13px}.grid .long .r{font-size:11.5px}.grid .long .c.t{font-size:12.5px}}
@@ -491,8 +493,10 @@ const saveSettings = () => LS.set(K.settings, settings);
 function bump(changes) { if (changes) { meta.unsaved = (meta.unsaved || 0) + changes; LS.set(K.meta, meta); } }
 
 /* PR: for each lift a training max (TM) and a goal. One row of the PR table is one training max and the weight to lift for
-   2 to 8 reps: 95% of it for 2, then 2.5% less for each rep more, down to 80% for 8. */
-const LIFTS = [['bench', 'Bench'], ['squat', 'Squat'], ['row', 'Row'], ['incline', 'Incline'], ['deadlift', 'Deadlift']];
+   2 to 8 reps: 95% of it for 2, then 2.5% less for each rep more, down to 80% for 8.
+   Pull Up is the exception: it is counted, not weighed. Its training max and its goal are numbers of reps, and its table is
+   one column of numbers, 0 to 20, with the same two rows marked. */
+const LIFTS = [['bench', 'Bench'], ['squat', 'Squat'], ['row', 'Row'], ['incline', 'Incline'], ['deadlift', 'Deadlift'], ['pullup', 'Pull Up']];
 const REPS = [[2, 950], [3, 925], [4, 900], [5, 875], [6, 850], [7, 825], [8, 800]];   // reps, and thousandths of the training max
 const PR_MAX = 1500, PR_PAD = 25;   // the largest number taken, and how many rows are listed beyond the training max and the goal
 const PR_UNIT = 'kg', PR_STEP = 1;   // the table is in kilograms and moves a kilogram at a time: rows are 1 kg apart and every weight is rounded to the nearest kilogram
@@ -507,11 +511,20 @@ function prRows(tm, goal, step) {
   for (let i = lo; i <= hi; i++) all.add(i * step);
   return [...all].sort((a, b) => a - b).map(v => ({ tm: v, is: [v === tm ? 'tm' : '', v === goal ? 'goal' : ''].filter(Boolean).join(' '), w: REPS.map(([, p]) => repWeight(v, p, step)) }));
 }
+// The lift that is counted in reps: whole numbers from 0, a column that runs to 20, or on to a higher number once one is typed.
+const PR_COUNTED = 'pullup', COUNT_UNIT = 'reps', COUNT_TO = 20, COUNT_MAX = 100;
+const counted = k => k === PR_COUNTED;
+const prUnit = k => counted(k) ? COUNT_UNIT : PR_UNIT;
+const countMark = v => { const n = num(v); return n != null && n >= 0 && n <= COUNT_MAX ? Math.round(n) + 0 : null; };   // a whole number; 0 counts: no pull-up yet is a place to start from (+ 0, so that a typed -0 is plain 0)
+const markFor = (k, v) => counted(k) ? countMark(v) : prMark(v);   // what a typed (or stored, or restored) number counts as, for that lift
+const countRows = (tm, goal) => Array.from({ length: Math.max(COUNT_TO, tm ?? 0, goal ?? 0) + 1 }, (_, n) => ({ n, is: [n === tm ? 'tm' : '', n === goal ? 'goal' : ''].filter(Boolean).join(' ') }));
+// The lift a spreadsheet's row is for: its name as the app writes it, in any letter case; pull-ups also as "Pull-up", "Pullups" and the like.
+const liftNamed = text => { const f = fold(text); return LIFTS.find(([k, n]) => f === k || f === fold(n)) || (/^pull[ -]?ups?$/.test(f) ? LIFTS.find(([k]) => counted(k)) : undefined); };
 function tidyPR(v) {
   const ok = v && typeof v === 'object', src = ok && v.lifts && typeof v.lifts === 'object' ? v.lifts : {}, lifts = {};
   for (const [k] of LIFTS) {
     const l = src[k] && typeof src[k] === 'object' ? src[k] : {};
-    lifts[k] = { tm: prMark(l.tm), goal: prMark(l.goal), unit: PR_UNIT, at: typeof l.at === 'string' && !isNaN(Date.parse(l.at)) ? l.at : null };
+    lifts[k] = { tm: markFor(k, l.tm), goal: markFor(k, l.goal), unit: prUnit(k), at: typeof l.at === 'string' && !isNaN(Date.parse(l.at)) ? l.at : null };
   }
   return { lifts, sel: ok && LIFTS.some(([k]) => k === v.sel) ? v.sel : LIFTS[0][0] };
 }
@@ -524,7 +537,7 @@ const prHas = l => l.tm != null || l.goal != null;
 const prAny = () => LIFTS.some(([k]) => prHas(prData.lifts[k]));
 function setMark(k, field, text) {
   const l = prData.lifts[k];
-  l[field] = prMark(text); l.at = new Date().toISOString();
+  l[field] = markFor(k, text); l.at = new Date().toISOString();
   savePR();
 }
 const listOf = a => a.length > 2 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : a.join(' and ');
@@ -649,7 +662,7 @@ function routinesCSV() {
   return csvOf(['Routine', 'Order', 'Exercise', 'Sets', 'Reps', 'Superset', 'Type', 'Rest Between Sets (sec)', 'Rest Between Exercises (sec)', 'Own Rest Between Sets (sec)', 'Own Rest After (sec)'], rows);
 }
 function prCSV() {
-  return csvOf(['Lift', 'Training Max', 'Goal', 'Unit', 'Updated'], LIFTS.filter(([k]) => prHas(prData.lifts[k])).map(([k, name]) => { const l = prData.lifts[k]; return [name, fmtNum(l.tm), fmtNum(l.goal), PR_UNIT, l.at || '']; }));
+  return csvOf(['Lift', 'Training Max', 'Goal', 'Unit', 'Updated'], LIFTS.filter(([k]) => prHas(prData.lifts[k])).map(([k, name]) => { const l = prData.lifts[k]; return [name, fmtNum(l.tm), fmtNum(l.goal), prUnit(k), l.at || '']; }));
 }
 async function backup() {
   const files = [];
@@ -697,7 +710,7 @@ function readBackup(text) {
   if (iLift >= 0 && (iTM >= 0 || iGoal >= 0)) {   // PR numbers: one row per lift
     const items = [];
     for (const r of body) {
-      const hit = LIFTS.find(([k, n]) => [k, fold(n)].includes(fold(r[iLift]))), tm = iTM >= 0 ? prMark(r[iTM]) : null, goal = iGoal >= 0 ? prMark(r[iGoal]) : null, at = iAt >= 0 ? String(r[iAt] ?? '').trim() : '';
+      const hit = liftNamed(r[iLift]), tm = hit && iTM >= 0 ? markFor(hit[0], r[iTM]) : null, goal = hit && iGoal >= 0 ? markFor(hit[0], r[iGoal]) : null, at = iAt >= 0 ? String(r[iAt] ?? '').trim() : '';
       if (!hit || (tm == null && goal == null) || items.some(x => x.key === hit[0])) continue;
       items.push({ key: hit[0], tm, goal, at: at && !isNaN(Date.parse(at)) ? new Date(at).toISOString() : null });   // the numbers are taken as kilograms, whatever unit an older backup names
     }
@@ -756,7 +769,7 @@ async function restore(fileList) {
         const l = prData.lifts[it.key];
         if (prHas(l) && !(it.at && (!l.at || it.at > l.at))) continue;
         if (l.tm !== it.tm || l.goal !== it.goal) addedP++;
-        prData.lifts[it.key] = { tm: it.tm, goal: it.goal, unit: PR_UNIT, at: it.at };
+        prData.lifts[it.key] = { tm: it.tm, goal: it.goal, unit: prUnit(it.key), at: it.at };
       }
     } else if (job.kind === 'workouts') {
       for (const w of job.items) { if (workouts.some(x => x.started === w.started && fold(x.name) === fold(w.name))) continue; const r = routines.find(x => fold(x.name) === fold(w.name)); if (r) w.routineId = r.id; workouts.push(w); addedW++; }
@@ -1298,20 +1311,23 @@ const VIEWS = {
 
   /* ---------------- PR: pick a lift, give it a training max and a goal, and read the weights for 2 to 8 reps off the table */
   pr(page) {
-    const key = prData.sel, name = LIFTS.find(l => l[0] === key)[1], lift = prData.lifts[key];
-    const box = (id, cls, label) => `<label class="mark ${cls}"><span class="k"><i></i>${label}</span><span class="v"><span class="sz" data-v="${esc(fmtNum(lift[id]) || '–')}"><input id="${id}" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" size="1" maxlength="7" placeholder="–" value="${esc(fmtNum(lift[id]))}" aria-label="${esc(name)} ${label.toLowerCase()}, in ${PR_UNIT}"></span><span class="u">${PR_UNIT}</span></span></label>`;
+    const key = prData.sel, name = LIFTS.find(l => l[0] === key)[1], lift = prData.lifts[key], count = counted(key), unit = prUnit(key);
+    const box = (id, cls, label) => `<label class="mark ${cls}"><span class="k"><i></i>${label}</span><span class="v"><span class="sz" data-v="${esc(fmtNum(lift[id]) || '–')}"><input id="${id}" type="text" inputmode="${count ? 'numeric' : 'decimal'}" autocomplete="off" enterkeyhint="done" size="1" maxlength="${count ? 3 : 7}" placeholder="–" value="${esc(fmtNum(lift[id]))}" aria-label="${esc(name)} ${label.toLowerCase()}, in ${unit}"></span><span class="u">${unit}</span></span></label>`;
     viewEl.innerHTML = `<section class="pr">
       <div class="phead">
         <div class="lifts" role="group" aria-label="Lift">${LIFTS.map(([k, n]) => `<button type="button" data-lift="${k}" aria-pressed="${k === key}">${n}</button>`).join('')}</div>
         <div class="marks">${box('tm', 'tm', 'Training max')}${box('goal', 'goal', 'Goal')}</div>
-        <div class="cols" aria-hidden="true"><span>TM<small>${PR_UNIT}</small></span>${REPS.map(([n, p]) => `<span>×${n}<small>${p / 10}%</small></span>`).join('')}</div>
+        ${count ? `<div class="cols one" aria-hidden="true"><span>TM<small>${unit}</small></span></div>` : `<div class="cols" aria-hidden="true"><span>TM<small>${PR_UNIT}</small></span>${REPS.map(([n, p]) => `<span>×${n}<small>${p / 10}%</small></span>`).join('')}</div>`}
       </div>
       <div class="grid" id="grid"></div>
     </section>`;
     const grid = $('#grid');
     const figs = v => String(Math.floor(v)).length;   // how many figures before the point
     const tail = v => { const t = fmtNum(v), i = t.indexOf('.'); return i < 0 ? 0 : t.length - i; };   // how many characters from the point on: 2 for 102.5, 0 for 102
-    const paint = () => {
+    const paint = count ? () => {   // Pull Up: one column of numbers, the training max filled in and the goal ringed like any other lift's
+      const rows = countRows(lift.tm, lift.goal), most = String(rows.length - 1).length;
+      grid.innerHTML = `<div role="table" class="one" aria-label="${esc(name)}: ${unit} from 0 to ${rows.length - 1}">${rows.map((r, i) => `<div class="r${r.is ? ' ' + r.is : ''}${r.is || (rows[i + 1] && rows[i + 1].is) || i === rows.length - 1 ? ' q' : ''}" role="row"><span class="c t" role="rowheader"${most > String(r.n).length ? ` data-l="${most - String(r.n).length}"` : ''}>${r.n}</span></div>`).join('')}</div>`;
+    } : () => {
       const rows = prRows(lift.tm, lift.goal, PR_STEP), most = Math.max(0, ...rows.map(r => Math.max(figs(r.tm), ...r.w.map(figs))));
       const tmTail = Math.max(0, ...rows.map(r => tail(r.tm))), wTail = Math.max(0, ...rows.flatMap(r => r.w.map(tail)));   // the longest run of decimals among the training maxes (a mark such as 102.5), and among the weights
       const cell = (v, cls, role, label, room) => {   // room: the decimals its column makes space for
