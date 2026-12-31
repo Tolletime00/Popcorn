@@ -15,19 +15,19 @@ It is a web app that lives on the Home Screen: no App Store, no Mac, nothing to 
 
 - **Hosting:** GitHub Pages serves this folder from the `popcorn` repository, next to the Movies app.
 - **Routines, workouts and PR numbers:** stored on the device, inside the Home Screen app. Nothing is sent anywhere. An iPhone and an iPad each keep their own copy; the backup is how they move between them.
-- **Backup:** History, the three dots, "Back up" saves `Workouts.csv` (one row per set: date, time, routine, exercise, set, weight, reps, unit — "bodyweight" when there was none — and the duration of a timed set as m:ss) and `Routines.csv` (routine, order, exercise, sets, reps or a range like 8-12, "with next" in the Superset column for each exercise done with the one below it (the first of a pair, the first two of three), a Type of "weight" or "time", the routine's two rest times in seconds, repeated on each of its rows, and each exercise's own two rest times). Once the PR section has a number in it, a third file comes with them: `PR.csv` (one row per lift: training max, goal, unit, and when it was last changed). Save them to OneDrive.
+- **Backup:** History, the three dots, "Back up" saves `Workouts.csv` (one row per set: date, time, routine, exercise, set, weight, reps, unit — "bodyweight" when there was none — and the duration of a timed set as m:ss) and `Routines.csv` (routine, order, exercise, sets, reps or a range like 8-12, "with next" in the Superset column for each exercise done with the one below it (the first of a pair, the first two of three), a Type of "weight" or "time", the routine's two rest times in seconds, repeated on each of its rows, and each exercise's own two rest times). Once the PR section has a number in it, a third file comes with them: `PR.csv` (one row per lift: training max, goal, the unit, which is kg, and when it was last changed). Save them to OneDrive.
 
 ## PR
 
-The fourth section is a table for working out rep targets from a training max (TM). Pick a lift (Bench, Squat, Row, Incline or Deadlift), type its training max and, if you like, a goal. Each row of the table is one training max and the weight to lift for 2 to 8 reps:
+The fourth section is a table, in kilograms, for working out rep targets from a training max (TM). Pick a lift (Bench, Squat, Row, Incline or Deadlift), type its training max and, if you like, a goal. Each row of the table is one training max and the weight to lift for 2 to 8 reps:
 
 | ×2 | ×3 | ×4 | ×5 | ×6 | ×7 | ×8 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 95% | 92.5% | 90% | 87.5% | 85% | 82.5% | 80% |
 
 - The row of your training max is filled in green and sits a few rows down the screen, so the training maxes just below and above it show too. The goal's row is ringed in green: scroll to it. The table runs from ten rows below the lower of the two to ten rows above the higher.
-- Rows are 5 lb apart (2.5 kg), and every weight is rounded to the nearest 5 lb (2.5 kg), a half going up: 90% of 225 is 202.5 and shows as 205. A training max or goal that falls between rows (227.5, say) gets a row of its own.
-- Each lift keeps its own two numbers and its own unit. A lift starts in the "usual weight unit"; tap the small lb or kg under the TM heading to switch that lift between the two. The numbers stay as typed and the table is redrawn in the other unit's steps, which is the thing to do for a lift loaded with kilogram plates.
+- Rows are 2.5 kg apart, and every weight is rounded to the nearest 2.5 kg, the smallest step kilogram plates allow, a half going up: 87.5% of 110 is 96.25 and shows as 97.5. A training max or goal that falls between rows (101, say) gets a row of its own. Whole and half kilos are set so that figures stand under figures.
+- Each lift keeps its own two numbers. The table is in kilograms whatever the "usual weight unit" for workouts is. (For its first day it was in pounds, with a switch to kilograms: numbers typed then are kept exactly as typed and now read as kilograms, and a `PR.csv` saved then, naming lb, restores the same way.)
 - Tapping a number box picks out the whole number, so typing replaces it. Tapping PR again in the tab bar brings the table back to the training max.
 - On an iPhone the tabs are hidden while a workout is running, so the PR table can be read between workouts; on an iPad it is always in the sidebar.
 

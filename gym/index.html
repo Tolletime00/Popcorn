@@ -262,15 +262,17 @@ body[data-view=edit] #tabs,body[data-view=track] #tabs,body[data-view=install] #
 .cols{align-items:start;padding:14px 4px 8px;border-bottom:1px solid var(--line)}
 .cols span{display:grid;font-size:14px;font-weight:500;line-height:17px}
 .cols small{font-size:10px;font-weight:400;line-height:13px;letter-spacing:0;color:var(--ink-3)}
-.cols .flip{position:relative;justify-self:center;height:15px;margin-top:-1px;padding:0 7px;border-radius:8px;background:var(--fill);font-size:10px;font-weight:400;line-height:15px;letter-spacing:.02em;color:var(--ink-2);transition:background .15s}   /* the lift's unit, under TM: tap it to change it, as on a set of a workout */
-.cols .flip::before{content:'';position:absolute;inset:-10px -14px -6px}   /* a fingertip's worth of room around it, stopping short of the first row */
-.cols .flip:active{background:var(--line)}
 .grid{padding:4px 12px 0}
 .grid .r{position:relative;height:40px;padding:0 4px;border-radius:12px;font-size:15px;line-height:20px}
 .grid .r::after{content:'';position:absolute;left:4px;right:4px;bottom:0;height:1px;background:var(--line)}
 .grid .r.q::after{display:none}   /* no rule against a marked row */
 .grid .c{white-space:nowrap}
-.grid .long .r{font-size:13px;letter-spacing:-.01em}   /* weights of four figures (127.5 kg, or 1,000 lb and up) are set a little smaller, so that neighbours keep their distance */
+.grid .c::before,.grid .c::after{visibility:hidden}   /* every number is set to the same width, so that figures stand under figures and points under points: */
+.grid .c.w::after{content:'.5'}                          /* a whole number keeps room for a half after it, */
+.grid .c[data-l="1"]::before{content:'0'}                /* and a shorter number keeps room in front for the figures it lacks */
+.grid .c[data-l="2"]::before{content:'00'}
+.grid .c[data-l="3"]::before{content:'000'}
+.grid .long .r{font-size:13px;letter-spacing:-.01em}   /* once the table reaches 100 kg its numbers are a figure longer (102.5): set a little smaller, so that neighbours keep their distance */
 .grid .long .c.t{font-size:14px}
 .grid .c.t{font-weight:500}
 .grid .r.goal{background:color-mix(in srgb,var(--acc) 13%,transparent);box-shadow:inset 0 0 0 1.5px var(--acc)}
@@ -345,12 +347,12 @@ body[data-view=edit] #tabs,body[data-view=track] #tabs,body[data-view=install] #
   .cols{padding:20px 8px 10px}
   .cols span{font-size:16px;line-height:20px}
   .cols small{font-size:12px;line-height:15px}
-  .cols .flip{height:18px;margin-top:-2px;padding:0 9px;border-radius:9px;font-size:11.5px;line-height:18px}
   .grid{padding:6px 20px 0}
   .grid .r{height:46px;padding:0 8px;border-radius:14px;font-size:17px}
   .grid .r::after{left:8px;right:8px}
   .grid .long .r,.grid .long .c.t{font-size:17px;letter-spacing:0}
 }
+@media (min-width:700px) and (max-width:799px) and (min-height:500px){.grid .long .r,.grid .long .c.t{font-size:15.5px}}   /* the narrowest iPad held upright: three-figure weights a touch smaller, to keep their distance */
 
 /* ---------- the one piece of show: a finished workout drops into History */
 #pop{position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:var(--bg);pointer-events:none;opacity:0;transition:opacity .16s,background-color .3s}
@@ -490,9 +492,9 @@ function bump(changes) { if (changes) { meta.unsaved = (meta.unsaved || 0) + cha
 const LIFTS = [['bench', 'Bench'], ['squat', 'Squat'], ['row', 'Row'], ['incline', 'Incline'], ['deadlift', 'Deadlift']];
 const REPS = [[2, 950], [3, 925], [4, 900], [5, 875], [6, 850], [7, 825], [8, 800]];   // reps, and thousandths of the training max
 const PR_MAX = 1500, PR_PAD = 10;   // the largest number taken, and how many rows are listed beyond the training max and the goal
-const prStep = unit => unit === 'kg' ? 2.5 : 5;   // rows are this far apart and every weight is rounded to it: 5 lb or 2.5 kg, what plates allow
+const PR_UNIT = 'kg', PR_STEP = 2.5;   // the table is in kilograms; rows are 2.5 kg apart and every weight is rounded to 2.5 kg, the smallest step kilogram plates allow
 const prMark = v => { const n = num(v); return n != null && n > 0 && n <= PR_MAX ? Math.round(n * 100) / 100 : null; };
-// A share of a training max, rounded to the nearest step, a half going up. Worked in whole numbers, so that 90% of 225 is exactly 202.5 and becomes 205.
+// A share of a training max, rounded to the nearest step, a half going up. Worked in whole numbers, so that 87.5% of 110 is exactly 96.25 and becomes 97.5.
 const repWeight = (tm, p, step) => { const s = Math.round(step * 100) * 1000; return Math.floor((Math.round(tm * 100) * p + s / 2) / s) * step; };
 // The rows to list: every step from ten below the lower of the two marks to ten above the higher, and the marks themselves when they fall between steps.
 function prRows(tm, goal, step) {
@@ -506,18 +508,19 @@ function tidyPR(v) {
   const ok = v && typeof v === 'object', src = ok && v.lifts && typeof v.lifts === 'object' ? v.lifts : {}, lifts = {};
   for (const [k] of LIFTS) {
     const l = src[k] && typeof src[k] === 'object' ? src[k] : {};
-    lifts[k] = { tm: prMark(l.tm), goal: prMark(l.goal), unit: l.unit === 'kg' || l.unit === 'lb' ? l.unit : null, at: typeof l.at === 'string' && !isNaN(Date.parse(l.at)) ? l.at : null };
+    lifts[k] = { tm: prMark(l.tm), goal: prMark(l.goal), unit: PR_UNIT, at: typeof l.at === 'string' && !isNaN(Date.parse(l.at)) ? l.at : null };
   }
   return { lifts, sel: ok && LIFTS.some(([k]) => k === v.sel) ? v.sel : LIFTS[0][0] };
 }
-let prData = tidyPR(LS.get(K.pr, null));
+const prWas = LS.get(K.pr, null);
+let prData = tidyPR(prWas);
+// Numbers typed while this table was in pounds stay as typed and now read as kilograms. Written back at once, so that an older copy of the app still cached reads them the same way.
+if (prWas && typeof prWas === 'object' && prWas.lifts && typeof prWas.lifts === 'object' && Object.values(prWas.lifts).some(l => l && l.unit === 'lb')) LS.set(K.pr, prData);
 const savePR = () => { if (!LS.set(K.pr, prData)) full(); };
 const prHas = l => l.tm != null || l.goal != null;
 const prAny = () => LIFTS.some(([k]) => prHas(prData.lifts[k]));
-const prUnit = l => l.unit || (settings.unit === 'kg' ? 'kg' : 'lb');   // a lift keeps the unit its first number was typed in, or the one it was switched to; until then it shows the usual unit
 function setMark(k, field, text) {
   const l = prData.lifts[k];
-  if (!l.unit) l.unit = prUnit(l);
   l[field] = prMark(text); l.at = new Date().toISOString();
   savePR();
 }
@@ -643,7 +646,7 @@ function routinesCSV() {
   return csvOf(['Routine', 'Order', 'Exercise', 'Sets', 'Reps', 'Superset', 'Type', 'Rest Between Sets (sec)', 'Rest Between Exercises (sec)', 'Own Rest Between Sets (sec)', 'Own Rest After (sec)'], rows);
 }
 function prCSV() {
-  return csvOf(['Lift', 'Training Max', 'Goal', 'Unit', 'Updated'], LIFTS.filter(([k]) => prHas(prData.lifts[k])).map(([k, name]) => { const l = prData.lifts[k]; return [name, fmtNum(l.tm), fmtNum(l.goal), prUnit(l), l.at || '']; }));
+  return csvOf(['Lift', 'Training Max', 'Goal', 'Unit', 'Updated'], LIFTS.filter(([k]) => prHas(prData.lifts[k])).map(([k, name]) => { const l = prData.lifts[k]; return [name, fmtNum(l.tm), fmtNum(l.goal), PR_UNIT, l.at || '']; }));
 }
 async function backup() {
   const files = [];
@@ -693,7 +696,7 @@ function readBackup(text) {
     for (const r of body) {
       const hit = LIFTS.find(([k, n]) => [k, fold(n)].includes(fold(r[iLift]))), tm = iTM >= 0 ? prMark(r[iTM]) : null, goal = iGoal >= 0 ? prMark(r[iGoal]) : null, at = iAt >= 0 ? String(r[iAt] ?? '').trim() : '';
       if (!hit || (tm == null && goal == null) || items.some(x => x.key === hit[0])) continue;
-      items.push({ key: hit[0], tm, goal, unit: iU >= 0 ? (/kg/i.test(String(r[iU] ?? '')) ? 'kg' : 'lb') : prUnit({}), at: at && !isNaN(Date.parse(at)) ? new Date(at).toISOString() : null });
+      items.push({ key: hit[0], tm, goal, at: at && !isNaN(Date.parse(at)) ? new Date(at).toISOString() : null });   // the numbers are taken as kilograms, whatever unit an older backup names
     }
     return { kind: 'pr', items };
   }
@@ -747,8 +750,8 @@ async function restore(fileList) {
       for (const it of job.items) {   // a lift's numbers come over when the device has none for it, or when the file's were changed later
         const l = prData.lifts[it.key];
         if (prHas(l) && !(it.at && (!l.at || it.at > l.at))) continue;
-        if (l.tm !== it.tm || l.goal !== it.goal || prUnit(l) !== it.unit) addedP++;
-        prData.lifts[it.key] = { tm: it.tm, goal: it.goal, unit: it.unit, at: it.at };
+        if (l.tm !== it.tm || l.goal !== it.goal) addedP++;
+        prData.lifts[it.key] = { tm: it.tm, goal: it.goal, unit: PR_UNIT, at: it.at };
       }
     } else if (job.kind === 'workouts') {
       for (const w of job.items) { if (workouts.some(x => x.started === w.started && fold(x.name) === fold(w.name))) continue; const r = routines.find(x => fold(x.name) === fold(w.name)); if (r) w.routineId = r.id; workouts.push(w); addedW++; }
@@ -1283,23 +1286,23 @@ const VIEWS = {
   /* ---------------- PR: pick a lift, give it a training max and a goal, and read the weights for 2 to 8 reps off the table */
   pr(page) {
     const key = prData.sel, name = LIFTS.find(l => l[0] === key)[1], lift = prData.lifts[key];
-    const box = (id, cls, label) => `<label class="mark ${cls}"><span class="k"><i></i>${label}</span><span class="v"><span class="sz" data-v="${esc(fmtNum(lift[id]) || '–')}"><input id="${id}" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" size="1" maxlength="7" placeholder="–" value="${esc(fmtNum(lift[id]))}" aria-label="${esc(name)} ${label.toLowerCase()}"></span><span class="u"></span></span></label>`;
+    const box = (id, cls, label) => `<label class="mark ${cls}"><span class="k"><i></i>${label}</span><span class="v"><span class="sz" data-v="${esc(fmtNum(lift[id]) || '–')}"><input id="${id}" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" size="1" maxlength="7" placeholder="–" value="${esc(fmtNum(lift[id]))}" aria-label="${esc(name)} ${label.toLowerCase()}, in ${PR_UNIT}"></span><span class="u">${PR_UNIT}</span></span></label>`;
     viewEl.innerHTML = `<section class="pr">
       <div class="phead">
         <div class="lifts" role="group" aria-label="Lift">${LIFTS.map(([k, n]) => `<button type="button" data-lift="${k}" aria-pressed="${k === key}">${n}</button>`).join('')}</div>
         <div class="marks">${box('tm', 'tm', 'Training max')}${box('goal', 'goal', 'Goal')}</div>
-        <div class="cols"><span>TM<button type="button" class="flip" id="flip"></button></span>${REPS.map(([n, p]) => `<span aria-hidden="true">×${n}<small>${p / 10}%</small></span>`).join('')}</div>
+        <div class="cols" aria-hidden="true"><span>TM<small>${PR_UNIT}</small></span>${REPS.map(([n, p]) => `<span>×${n}<small>${p / 10}%</small></span>`).join('')}</div>
       </div>
       <div class="grid" id="grid"></div>
     </section>`;
     const grid = $('#grid');
+    const whole = v => String(Math.floor(v)).length;   // how many figures before the point
     const paint = () => {
-      const unit = prUnit(lift), step = prStep(unit), rows = prRows(lift.tm, lift.goal, step);
-      for (const u of $$('.mark .u, #flip', viewEl)) u.textContent = unit;
-      $('#flip').setAttribute('aria-label', `${name} is in ${unit}. Change to ${unit === 'kg' ? 'lb' : 'kg'}`);
+      const rows = prRows(lift.tm, lift.goal, PR_STEP), most = Math.max(0, ...rows.map(r => Math.max(whole(r.tm), ...r.w.map(whole))));
+      const cell = (v, cls, role, label) => { const text = fmtNum(v), lead = Math.min(3, most - whole(v)); return `<span class="c${cls}${text.includes('.') ? '' : ' w'}" role="${role}"${lead > 0 ? ` data-l="${lead}"` : ''}${label ? ` aria-label="${label} ${text}"` : ''}>${text}</span>`; };
       grid.innerHTML = !rows.length ? `<p class="note">Enter a training max for ${esc(name)} to see its weights for 2 to 8 reps.</p>`
-        : `<div role="table"${rows.some(r => r.w.some(w => fmtNum(w).replace('.', '').length > 3)) ? ' class="long"' : ''} aria-label="${esc(name)}: weights for 2 to 8 reps at each training max, in ${unit}">${rows.map((r, i) => `<div class="r${r.is ? ' ' + r.is : ''}${r.is || (rows[i + 1] && rows[i + 1].is) || i === rows.length - 1 ? ' q' : ''}" role="row"><span class="c t" role="rowheader">${fmtNum(r.tm)}</span>${r.w.map((w, j) => `<span class="c" role="cell" aria-label="${REPS[j][0]} reps: ${fmtNum(w)}">${fmtNum(w)}</span>`).join('')}</div>`).join('')}</div>
-          <p class="foot">Weights are rounded to the nearest ${step} ${unit}.</p>`;
+        : `<div role="table"${most > 2 ? ' class="long"' : ''} aria-label="${esc(name)}: weights for 2 to 8 reps at each training max, in ${PR_UNIT}">${rows.map((r, i) => `<div class="r${r.is ? ' ' + r.is : ''}${r.is || (rows[i + 1] && rows[i + 1].is) || i === rows.length - 1 ? ' q' : ''}" role="row">${cell(r.tm, ' t', 'rowheader', '')}${r.w.map((w, j) => cell(w, '', 'cell', `${REPS[j][0]} reps:`)).join('')}</div>`).join('')}</div>
+          <p class="foot">Weights are rounded to the nearest ${PR_STEP} ${PR_UNIT}.</p>`;
     };
     paint();
     for (const field of ['tm', 'goal']) {
@@ -1313,12 +1316,6 @@ const VIEWS = {
       el.addEventListener('change', () => { el.value = fmtNum(lift[field]); fit(); if (lift[field] !== was) { was = lift[field]; bump(1); } });   // leaving the box: show the number as it was understood, and count one change to back up
       el.addEventListener('keydown', e => { whole = false; if (e.key === 'Enter') el.blur(); });
     }
-    // The unit under TM switches the lift between lb and kg. The numbers stay as typed; the table is redrawn in the other unit's steps.
-    $('#flip').addEventListener('click', () => {
-      lift.unit = prUnit(lift) === 'kg' ? 'lb' : 'kg'; lift.at = new Date().toISOString(); savePR();
-      if (prHas(lift)) bump(1);
-      paint(); viewEl.scrollTop = prTop();
-    });
     $('.lifts', viewEl).addEventListener('click', e => {
       const b = e.target.closest('[data-lift]');
       if (!b || b.dataset.lift === key) return;
