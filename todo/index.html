@@ -149,8 +149,23 @@ button.secname{font:inherit;font-size:17px;font-weight:500;text-align:left}
 .row.divider .hd{height:36px}
 .ghost{position:fixed;z-index:50;pointer-events:none;box-shadow:0 10px 30px rgba(0,0,0,.25);border-radius:12px;background:var(--sheet);opacity:.96;transform:scale(1.02)}
 .ghost .row{background:transparent}
-.gls .row{grid-template-columns:14px minmax(0,1fr) auto;column-gap:10px;padding-left:22px}   /* Goals: a plain list, a bullet before each (blue or green where the goal is marked personal or work) */
-.gls .row .dot.n{width:6px;height:6px;margin:0 2px;border-radius:3px;background:var(--ink-3)}
+/* Goals: a list. Before each goal stands its mark: a bullet, or, where the goal has been made one, a checkbox to tick or a counter to tap.
+   The mark is blue or green where the goal is marked personal or work. These rules hang on the row itself, not on the Goals page,
+   so that the copy of a goal that floats under the finger while it is dragged is drawn the same as the goal in the list. */
+.row[data-kind=goal]{grid-template-columns:44px minmax(0,1fr) auto}
+.row[data-kind=goal] .bl{width:44px;height:44px;display:grid;place-items:center}
+.row[data-kind=goal] .dot.n{width:6px;height:6px;border-radius:3px;background:var(--ink-3)}
+.row[data-kind=goal][data-cat=p]{--mark:var(--blue)}
+.row[data-kind=goal][data-cat=w]{--mark:var(--green)}
+.row[data-kind=goal][data-cat=p] .ck i,.row[data-kind=goal][data-cat=w] .ck i{box-shadow:inset 0 0 0 1.5px var(--mark)}
+.row[data-kind=goal].on .ck i{background:var(--mark,var(--acc));box-shadow:none;color:#000}   /* ticked: it stays in the list, crossed through */
+.row[data-kind=goal].on .t{color:var(--ink-3);text-decoration:line-through;text-decoration-color:var(--ink-3)}
+.row[data-kind=goal] .ck.num i{width:auto;min-width:30px;height:30px;padding:0 5px;border-radius:15px;box-shadow:none;background:var(--mark,var(--fill));color:var(--ink);font-size:15px;font-weight:500;font-style:normal;line-height:1;font-variant-numeric:tabular-nums lining-nums;transition:transform .12s}
+.row[data-kind=goal][data-cat=p] .ck.num i,.row[data-kind=goal][data-cat=w] .ck.num i{color:#000}
+.row[data-kind=goal] .ck.num.big i{min-width:38px;padding:0 4px;font-size:12px}   /* 1,000 and more */
+.row[data-kind=goal] .ck.num:active i{transform:scale(.88)}
+.row[data-kind=goal] .ck.bump i{animation:bump .22s ease-out}
+@keyframes bump{40%{transform:scale(1.2)}}
 .empty{padding:6px 20px 10px 66px;font-size:14px;color:var(--ink-3)}
 .cal .hint{padding:6px 20px 0 20px;font-size:13px;color:var(--ink-3)}
 
@@ -184,6 +199,12 @@ button.secname{font:inherit;font-size:17px;font-weight:500;text-align:left}
 .seg.cat .dot{width:9px;height:9px;border-radius:5px}
 .seg.cat button[aria-pressed=true] .dot{box-shadow:0 0 0 1.5px var(--bg)}
 .seg.days button{font-variant-numeric:tabular-nums}
+.sheet .count{display:grid;grid-template-columns:minmax(0,1fr) 48px 76px 48px;align-items:center;gap:8px}   /* a counter's number, in its goal's sheet: less, the number, more */
+.sheet .count[hidden]{display:none}
+.sheet .count .lb{font-size:15px;color:var(--ink-2);padding-left:2px}
+.sheet .count .step{height:48px;border-radius:14px;background:var(--fill);display:grid;place-items:center;font-size:24px;line-height:1}
+.sheet .count .step:active{background:var(--line)}
+.sheet .count .field{padding:0;text-align:center;font-variant-numeric:tabular-nums lining-nums}
 .sheet .foot{padding:12px 24px 4px;font-size:13px;line-height:1.45;color:var(--ink-2)}
 .sheet .actions{display:grid;gap:8px;padding:6px 24px 2px}
 .about{margin-top:8px;padding:16px 24px 4px;border-top:1px solid var(--line);font-size:13px;line-height:1.45;color:var(--ink-2)}
@@ -303,6 +324,11 @@ const isDivider = id => { const r = routineById(id); return !!(r && r.divider); 
 const specialById = id => special.find(t => t.id === id);
 const sectionById = id => sections.find(s => s.id === id);
 const goalById = id => goals.find(g => g.id === id);
+// A goal is plain, or has been turned into a checkbox (kind 'check', done or not) or a counter (kind 'count', a whole number that starts at 0 and goes up by taps).
+const COUNT_MAX = 9999;
+const goalKind = g => g.kind === 'check' || g.kind === 'count' ? g.kind : '';
+const countOf = v => { const n = Math.floor(Number(typeof v === 'string' ? v.replace(/[^\d.]/g, '') : v)); return n > 0 ? Math.min(n, COUNT_MAX) : 0; };
+const kindSeg = value => segHTML('kind', [['', 'Plain'], ['check', 'Checkbox'], ['count', 'Counter']], value || '', 'kind');
 const byOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0);
 
 /* ================================================================== undo
@@ -937,22 +963,36 @@ const VIEWS = {
     $('.spc').addEventListener('click', e => { const row = e.target.closest('.row'); if (row && e.target.closest('.tx')) editSpecial(row.dataset.id); });
   },
 
-  /* ---------------- Goals: what you are working toward, as a plain list. Nothing to tick, no dates, never on the Calendar. */
+  /* ---------------- Goals: what you are working toward, as a list. No dates, never on the Calendar. A goal is plain unless it is
+     turned into a checkbox (tap to tick it; it stays in the list) or a counter (tap to add one). */
   goals() {
     const list = goals.slice().sort(byOrder);
     viewEl.innerHTML = `<section class="page gls">
       <header class="bar"><button type="button" class="icon-btn" id="more" aria-label="Backup and settings">${ICON.more}${meta.unsaved ? '<i class="dot"></i>' : ''}</button><h2>Goals</h2><button type="button" class="icon-btn" id="add" aria-label="Add a goal">${ICON.plus}</button></header>
       ${list.length ? '' : '<p class="note">What you are working toward, kept in one list. Tap + to add a goal.</p>'}
-      <section class="day" data-list=""><ul class="rows">${list.map(g => `<li class="row" data-id="${esc(g.id)}" data-kind="goal" data-drag>
-        <i class="dot ${catOf(g.cat) || 'n'}"></i>
+      <section class="day" data-list=""><ul class="rows">${list.map(g => { const kind = goalKind(g), cat = catOf(g.cat) || 'n', on = kind === 'check' && !!g.done, n = countOf(g.count); return `<li class="row${on ? ' on' : ''}" data-id="${esc(g.id)}" data-kind="goal" data-cat="${cat}" data-drag>
+        ${kind === 'check' ? `<button type="button" class="ck" aria-pressed="${on}" aria-label="${on ? 'Done: ' : 'Not done: '}${esc(g.text)}"><i>${ICON.check}</i></button>`
+          : kind === 'count' ? `<button type="button" class="ck num${n > 999 ? ' big' : ''}" aria-label="${esc(g.text)}: ${n}. Add one"><i>${n}</i></button>`
+          : `<span class="bl"><i class="dot ${cat}"></i></span>`}
         <button type="button" class="tx"><span class="t">${esc(g.text)}</span></button>
         <span class="hd" aria-hidden="true">${ICON.grip}</span>
-      </li>`).join('')}</ul></section>
+      </li>`; }).join('')}</ul></section>
     </section>`;
     const body = $('.gls');
     $('#more').addEventListener('click', moreSheet);
     $('#add').addEventListener('click', () => addSheet({ kind: 'goal' }));
-    body.addEventListener('click', e => { const row = e.target.closest('.row'); if (row && e.target.closest('.tx')) editGoal(row.dataset.id); });
+    body.addEventListener('click', e => {
+      const row = e.target.closest('.row'); if (!row) return;
+      const g = goalById(row.dataset.id); if (!g) return;
+      if (e.target.closest('.tx')) { editGoal(g.id); return; }
+      if (!e.target.closest('.ck')) return;
+      if (goalKind(g) === 'check') { if (g.done) delete g.done; else g.done = true; persist(1); render(true); }   // a tick goes on and comes off; the goal stays where it is
+      else if (goalKind(g) === 'count') {   // one more
+        if (countOf(g.count) >= COUNT_MAX) return;
+        g.count = countOf(g.count) + 1; persist(1); render(true);
+        const b = $$('.gls .row', viewEl).find(r => r.dataset.id === g.id); if (b) $('.ck', b).classList.add('bump');
+      }
+    });
     enableDrag(body, (row, from, moved) => {
       if (moved) { $$('.row[data-drag]', body).forEach((r, i) => { const g = goalById(r.dataset.id); if (g) g.order = i; }); persist(1); }
       render(true);
@@ -969,7 +1009,7 @@ function addSheet(o) {
   openSheet(`${head(title)}<form class="form" id="f" autocomplete="off">
       ${o.kind === 'routine' ? segHTML('type', [['item', 'Item'], ['divider', 'Divider']], 'item') : ''}
       <input class="field" type="text" data-k="text" placeholder="${o.kind === 'special' ? 'Mum’s birthday' : o.kind === 'goal' ? 'What is the goal?' : 'What is it?'}" autocapitalize="sentences" enterkeyhint="done" aria-label="${o.kind === 'goal' ? 'Goal' : 'Item'}">
-      ${catSeg('')}
+      ${catSeg('')}${o.kind === 'goal' ? kindSeg('') : ''}
       ${o.kind === 'task' ? `<input class="field" type="date" data-k="date" value="${o.date}" aria-label="Date">` : ''}
       ${o.kind === 'routine' ? `<label class="lb">Every</label>${daySeg(o.dow)}` : ''}
       ${o.kind === 'monthly' ? `<label class="lb">Every month on the</label>${domSelect(o.dom)}` : ''}
@@ -979,6 +1019,7 @@ function addSheet(o) {
     </form>`, el => {
     const f = $('#f', el), text = $('[data-k=text]', f);
     const cat = wireSeg(el, 'cat');
+    const shape = o.kind === 'goal' ? wireSeg(el, 'kind') : null;
     const dow = o.kind === 'routine' ? wireSeg(el, 'dow') : null;
     const type = o.kind === 'routine' ? wireSeg(el, 'type', v => { $('[data-seg=cat]', el).hidden = v === 'divider'; text.placeholder = v === 'divider' ? 'Lunch' : 'What is it?'; }) : null;
     setTimeout(() => text.focus(), 350);
@@ -998,7 +1039,7 @@ function addSheet(o) {
       } else if (o.kind === 'monthly') {
         monthly.push({ id: 'm' + uid(), text: v, cat: c, dom: +$('[data-k=dom]', f).value, order: monthly.length + 1 });
       } else if (o.kind === 'goal') {   // a new goal goes to the end of the list
-        goals.push({ id: 'o' + uid(), text: v, cat: c, order: Math.max(0, ...goals.map(g => +g.order || 0)) + 1, created: new Date().toISOString() });
+        goals.push({ id: 'o' + uid(), text: v, cat: c, ...(shape() ? { kind: shape() } : {}), order: Math.max(0, ...goals.map(g => +g.order || 0)) + 1, created: new Date().toISOString() });
       } else {
         const date = $('[data-k=date]', f).value;
         if (!validDay(date)) { toast('Pick a date.'); return; }
@@ -1043,15 +1084,30 @@ function editGoal(id) {
   openSheet(`${head('Goal')}<form class="form" id="f" autocomplete="off">
       <input class="field" type="text" data-k="text" value="${esc(g.text)}" autocapitalize="sentences" enterkeyhint="done" aria-label="Goal">
       ${catSeg(g.cat)}
+      ${kindSeg(goalKind(g))}
+      <div class="count" id="cnt"${goalKind(g) === 'count' ? '' : ' hidden'}><span class="lb">Count</span><button type="button" class="step" data-step="-1" aria-label="One less">−</button><input class="field" type="text" inputmode="numeric" maxlength="4" data-k="count" value="${countOf(g.count)}" enterkeyhint="done" aria-label="Count"><button type="button" class="step" data-step="1" aria-label="One more">+</button></div>
       <button type="submit" class="primary">Save</button>
     </form>
     <div class="actions"><button type="button" class="item danger" id="del"><span class="l">Delete</span></button></div>`, el => {
-    const f = $('#f', el), cat = wireSeg(el, 'cat');
+    const f = $('#f', el), cat = wireSeg(el, 'cat'), cnt = $('#cnt', el), box = $('[data-k=count]', cnt);
+    const shape = wireSeg(el, 'kind', v => { cnt.hidden = v !== 'count'; });   // a counter shows its number, to set it or put a slip right
+    cnt.addEventListener('click', e => { const b = e.target.closest('[data-step]'); if (b) box.value = Math.min(COUNT_MAX, Math.max(0, countOf(box.value) + +b.dataset.step)); });
+    // Going into the box picks out the whole number, so typing a new one replaces it. A tap would undo that as it lands, so it is done again on the tap; a second tap places the cursor as usual.
+    let whole = false; const pick = () => { try { box.setSelectionRange(0, box.value.length); } catch { /* nothing to pick out */ } };
+    box.addEventListener('focus', () => { whole = true; pick(); });
+    box.addEventListener('click', () => { if (whole) { whole = false; pick(); } });
+    box.addEventListener('blur', () => { whole = false; });
+    box.addEventListener('change', () => { box.value = countOf(box.value); });
     f.addEventListener('submit', e => {
       e.preventDefault();
       const v = $('[data-k=text]', f).value.trim(); if (!v) return;
-      const c = catOf(cat());
-      if (v !== g.text || c !== (g.cat || null)) { Object.assign(g, { text: v, cat: c }); persist(1); }
+      const c = catOf(cat()), k = shape() || '', n = countOf(box.value);
+      if (v !== g.text || c !== (g.cat || null) || k !== goalKind(g) || (k === 'count' && n !== countOf(g.count))) {
+        Object.assign(g, { text: v, cat: c });
+        if (k) g.kind = k; else delete g.kind;   // a tick or a number it had is kept out of sight, for when it is turned back
+        if (k === 'count') g.count = n;
+        persist(1);
+      }
       closeSheet(); render(true);
     });
     arm($('#del', el), 'delete', () => { goals = goals.filter(x => x.id !== id); persist(1); closeSheet(); render(true); });
