@@ -86,6 +86,11 @@ body[data-view=movie] #tabs,body[data-view=install] #tabs{display:none}
 .mrow .tx{display:grid;gap:2px}
 .mrow .t{font-size:17px;font-weight:500;line-height:1.25;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .mrow .y{font-size:15px;color:var(--ink-2);font-variant-numeric:lining-nums}
+/* A movie to watch carries its film rating at the end of that line: a small outlined tag, fainter where there is none to give ("n/a"). */
+.mrow .mpa{display:inline-block;margin-left:8px;padding:0 5px;border:1px solid var(--ink-3);border-radius:4px;font-size:11px;font-weight:500;line-height:14px;letter-spacing:.03em;color:var(--ink-2);vertical-align:1px;white-space:nowrap}
+.mrow .mpa.solo{margin-left:0}
+.mrow .mpa.none{border-color:var(--line);color:var(--ink-3)}
+.wrow .mrow .y{white-space:nowrap;min-width:0}   /* the tag stays on its line: on the narrowest phone the widest line may run a few pixels into the gap before the star, widening nothing */
 .mrow .g{font-size:13px;line-height:1.3;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mrow .rt{display:grid;justify-items:center;gap:3px}
 .mrow .w{font-size:12px;color:var(--ink-2)}
@@ -422,7 +427,9 @@ async function tmdb(path, params = {}, key = getKey()) {
   if (key.split('.').length === 3) init.headers = { Authorization: 'Bearer ' + key };  // the long "Read Access Token"
   else url.searchParams.set('api_key', key);                                           // the short "API Key"
   let res;
-  try { res = await fetch(url, init); } catch { throw new Problem('offline'); }
+  // The list of extras wanted with a movie goes as the database documents it, its comma as a comma ("credits,release_dates").
+  const href = url.href.replace(/([?&]append_to_response=)([^&#]*)/, (m, name, list) => name + list.replace(/%2C/gi, ','));
+  try { res = await fetch(href, init); } catch { throw new Problem('offline'); }
   if (res.status === 401) throw new Problem('key');
   if (res.status === 404) throw new Problem('missing');
   if (!res.ok) throw new Problem('tmdb');
@@ -434,6 +441,26 @@ const yearOf = d => { const y = String(d || '').slice(0, 4); return /^\d{4}$/.te
 const minutes = v => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? n : null; };
 const timeOf = v => { const n = minutes(v); return n ? [Math.floor(n / 60) ? Math.floor(n / 60) + 'h' : '', n % 60 ? n % 60 + 'm' : ''].filter(Boolean).join(' ') : ''; };
 const yearLine = (m, time) => [m.year, time ? timeOf(m.runtime) : ''].filter(Boolean).join(' · ');   // the line under a title: the year, and for a movie to watch how long it runs
+// The US film rating: G, PG, PG-13, R or NC-17. The database files one with each release of a movie in each country. The rating of the
+// US cinema release is the one meant; failing that, of whichever other US release names one. '' is kept for a movie that was asked
+// about and has none, which shows as "n/a". A movie not asked about yet has no rating kept at all, and shows nothing.
+const MPA = ['G', 'PG', 'PG-13', 'R', 'NC-17'];
+const certText = v => { const s = (typeof v === 'string' ? v : '').trim().toUpperCase().replace(/^PG[\s-]?13$/, 'PG-13').replace(/^NC[\s-]?17$/, 'NC-17'); return /^[A-Z][A-Z0-9-]{0,5}$/.test(s) && !/^(NR|UR|NA|N-A|NONE)$/.test(s) ? s : ''; };   // "NR", "Unrated", "Not Rated" and anything unreadable all mean none
+function certOf(d) {   // from the database's answer about one movie
+  const list = v => Array.isArray(v) ? v : [];
+  const us = list(d && d.release_dates && d.release_dates.results).find(c => c && c.iso_3166_1 === 'US');
+  const KINDS = [3, 2, 1, 4, 5, 6];   // cinema first, then a limited run, a premiere, digital, disc, television
+  const found = list(us && us.release_dates).map(r => ({ c: certText(r && r.certification), k: KINDS.indexOf(+(r && r.type)), at: String((r && r.release_date) || '') })).filter(r => r.c);
+  const rank = r => (MPA.includes(r.c) ? 0 : 10) + (r.k < 0 ? 9 : r.k);
+  found.sort((a, b) => rank(a) - rank(b) || (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));   // of two alike, the earlier release
+  return found.length ? found[0].c : '';
+}
+const certLabel = m => m.cert == null ? '' : certText(m.cert) || 'n/a';
+// What goes inside the line under a title: the year and running time as text and, for a movie to watch, its film rating as a small tag.
+function yearHTML(m, time) {
+  const y = yearLine(m, time), c = time ? certLabel(m) : '';
+  return esc(y) + (c ? `<span class="mpa${y ? '' : ' solo'}${c === 'n/a' ? ' none' : ''}">${esc(c)}</span>` : '');
+}
 // The movie database's genre numbers, so search results can show genres without another request.
 const GENRES = { 28: 'Action', 12: 'Adventure', 16: 'Animation', 35: 'Comedy', 80: 'Crime', 99: 'Documentary', 18: 'Drama', 10751: 'Family', 14: 'Fantasy', 36: 'History', 27: 'Horror', 10402: 'Music', 9648: 'Mystery', 10749: 'Romance', 878: 'Science Fiction', 10770: 'TV Movie', 53: 'Thriller', 10752: 'War', 37: 'Western' };
 const slim = m => ({ id: m.id, title: m.title || m.original_title || 'Untitled', year: yearOf(m.release_date), poster: m.poster_path || null,
@@ -454,7 +481,7 @@ function rank(results, q) {
 }
 
 async function fetchDetails(id) {
-  const d = await tmdb(`/movie/${id}`, { append_to_response: 'credits', language: 'en-US' });
+  const d = await tmdb(`/movie/${id}`, { append_to_response: 'credits,release_dates', language: 'en-US' });
   const crew = (d.credits && d.credits.crew) || [], cast = (d.credits && d.credits.cast) || [];
   return {
     ...slim(d),
@@ -462,6 +489,7 @@ async function fetchDetails(id) {
     directors: [...new Set(crew.filter(c => c.job === 'Director').map(c => c.name))],
     cast: [...cast].sort((a, b) => (a.order ?? 99) - (b.order ?? 99)).slice(0, 12).map(c => c.name),
     runtime: minutes(d.runtime),
+    cert: certOf(d),
   };
 }
 
@@ -472,27 +500,31 @@ function applyDetails(id, d) {
   persist();
 }
 
-// A watchlist movie's running time is looked up once. While the database has none it is asked again a day later, and a movie
-// that isn't out before this year is checked again each week, because its running time can still change.
+// A watchlist movie's running time and film rating are looked up once, together. While the database has no running time it is asked
+// again a day later. While it has no rating it is asked again a day later too if the movie isn't out before this year (a rating
+// usually arrives shortly before a release), and a month later if it is older. A movie that isn't out before this year is checked
+// again each week in any case, because either can still change.
 const DAY = 864e5;
 function wantsTime(w) {
   const age = Math.abs(Date.now() - Date.parse(w.rtAt));   // not a number when it has never been looked up
-  if (!(age >= 0)) return true;
+  if (!(age >= 0) || w.cert == null) return true;          // never looked up, or looked up before ratings were kept
   if (!minutes(w.runtime)) return age >= DAY;
-  return (!w.year || w.year >= new Date().getFullYear()) && age >= 7 * DAY;
+  const fresh = !w.year || w.year >= new Date().getFullYear();
+  if (!certText(w.cert)) return age >= (fresh ? DAY : 30 * DAY);
+  return fresh && age >= 7 * DAY;
 }
-// A running time that has just arrived goes into its row where the row stands, so the list never jumps under a finger.
+// A running time or rating that has just arrived goes into its row where the row stands, so the list never jumps under a finger.
 function paintTime(w) {
   const row = $$('#wl .mrow').find(b => b.dataset.id === String(w.id));
   if (!row) return;
-  const text = yearLine(w, true);
+  const html = yearHTML(w, true);
   let y = $('.y', row);
-  if (!text) { if (y) y.remove(); return; }
+  if (!html) { if (y) y.remove(); return; }
   if (!y) { y = document.createElement('span'); y.className = 'y'; $('.t', row).after(y); }
-  if (y.textContent !== text) y.textContent = text;
+  if (y.innerHTML !== html) y.innerHTML = html;
 }
 
-// Fill in genre, director and cast for anything saved without them (rated offline, or just restored), and how long each movie to watch runs.
+// Fill in genre, director and cast for anything saved without them (rated offline, or just restored), and how long each movie to watch runs and how it is rated.
 // The database gets 20 seconds to answer: a request cut off while the app sat in the background must not hold up everything behind it for good.
 const soon = p => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Problem('offline')), 20000); })]).finally(() => clearTimeout(t)); };
 let backfilling = false, backfillAgain = false;
@@ -507,15 +539,15 @@ async function backfill() {
       catch (e) { if (e.kind === 'missing') { r.full = true; persist(); } else { down = true; break; } }
     }
     if (!down) for (const w of watch.filter(x => !x.full)) {
-      try { const d = await soon(fetchDetails(w.id)); Object.assign(w, { title: d.title, year: d.year ?? w.year, poster: d.poster ?? w.poster, genres: d.genres, overview: d.overview || w.overview || '', full: true, runtime: d.runtime, rtAt: new Date().toISOString() }); persistWatch(); filled++; paintTime(w); }
-      catch (e) { if (e.kind === 'missing') { w.full = true; w.rtAt = new Date().toISOString(); persistWatch(); } else { down = true; break; } }
+      try { const d = await soon(fetchDetails(w.id)); Object.assign(w, { title: d.title, year: d.year ?? w.year, poster: d.poster ?? w.poster, genres: d.genres, overview: d.overview || w.overview || '', full: true, runtime: d.runtime, cert: d.cert, rtAt: new Date().toISOString() }); persistWatch(); filled++; paintTime(w); }
+      catch (e) { if (e.kind === 'missing') { w.full = true; if (w.cert == null) w.cert = ''; w.rtAt = new Date().toISOString(); persistWatch(); paintTime(w); } else { down = true; break; } }
     }
-    // Running times, in the order the list shows its movies, so the rows in view fill in first. Only the time is asked for and only the time is kept.
+    // Running times and ratings, in the order the list shows its movies, so the rows in view fill in first. Only those two are asked for (the movie and its releases, no cast and crew) and only those two are kept.
     if (!down) for (const w of watchSorted().sort((a, b) => !!b.star - !!a.star).filter(wantsTime)) {
       if (!watch.includes(w)) continue;   // taken off the list in the meantime
-      try { w.runtime = minutes((await soon(tmdb(`/movie/${w.id}`, { language: 'en-US' }))).runtime); }
-      catch (e) { if (e.kind !== 'missing') { down = true; break; } }
-      w.rtAt = new Date().toISOString(); LS.set(K.watch, watch); paintTime(w);   // saved quietly: if the phone has no room, the time is simply looked up again next time
+      try { const d = await soon(tmdb(`/movie/${w.id}`, { append_to_response: 'release_dates', language: 'en-US' })); w.runtime = minutes(d.runtime); w.cert = certOf(d); }
+      catch (e) { if (e.kind !== 'missing') { down = true; break; } if (w.cert == null) w.cert = ''; }   // a movie the database no longer has: no rating to give
+      w.rtAt = new Date().toISOString(); LS.set(K.watch, watch); paintTime(w);   // saved quietly: if the phone has no room, they are simply looked up again next time
     }
   } finally { backfilling = false; }
   // show the new posters, unless that would interrupt typing or an open sheet
@@ -541,11 +573,11 @@ document.addEventListener('error', e => {
 }, true);
 
 function rowHTML(m, { size = 'm', word = false, genre = false, under = '', note = '', time = false } = {}) {
-  const r = m.rating, y = yearLine(m, time);
+  const r = m.rating, y = yearHTML(m, time);
   const g = note ? `<span class="g">${esc(note)}</span>` : genre && m.genres && m.genres.length ? `<span class="g">${esc(m.genres.slice(0, 3).join(', '))}</span>` : '';
   return `<button type="button" class="mrow" data-id="${esc(m.id)}">
     ${poster(m.poster, m.title, size)}
-    <span class="tx"><span class="t">${esc(m.title)}</span>${y ? `<span class="y">${esc(y)}</span>` : ''}${g}</span>
+    <span class="tx"><span class="t">${esc(m.title)}</span>${y ? `<span class="y">${y}</span>` : ''}${g}</span>
     ${r ? `<span class="rt r${r}">${chipHTML(r)}${under ? `<span class="w">${esc(under)}</span>` : word ? `<span class="w">${esc(nameOf(r))}</span>` : ''}</span>` : m.onList ? `<span class="ck" title="On your watchlist">${ICON.check}</span>` : ''}
   </button>`;
 }
@@ -781,10 +813,10 @@ async function restore(fileList) {
     else if (job.kind === 'watch') {
       const old = watch.find(w => w.id === id);
       if (byId(id)) { /* rated since: it stays off the watchlist */ }
-      else if (old) fill(old, d ? { overview: d.overview || old.overview || '', runtime: d.runtime, rtAt: new Date().toISOString() } : {});   // already on the watchlist: keep its star and date, fill in what's missing
+      else if (old) fill(old, d ? { overview: d.overview || old.overview || '', runtime: d.runtime, cert: d.cert, rtAt: new Date().toISOString() } : {});   // already on the watchlist: keep its star and date, fill in what's missing
       else {
         watch.push({ id, title: (d && d.title) || row.title, year: (d && d.year) ?? row.year ?? null, poster: (d && d.poster) ?? null,
-          genres: d ? d.genres : [], overview: (d && d.overview) || '', added: row.at || new Date(stamp - done * 1000).toISOString(), full: !!d, star: !!row.star, ...(d ? { runtime: d.runtime, rtAt: new Date().toISOString() } : {}) });
+          genres: d ? d.genres : [], overview: (d && d.overview) || '', added: row.at || new Date(stamp - done * 1000).toISOString(), full: !!d, star: !!row.star, ...(d ? { runtime: d.runtime, cert: d.cert, rtAt: new Date().toISOString() } : {}) });
         addedW++;
       }
     } else {
@@ -1404,7 +1436,7 @@ history.replaceState({ d: 0 }, '');
 render();
 backfill();
 window.addEventListener('online', backfill);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) backfill(); });   // back in front: a running time the database didn't have yesterday may be there today
+document.addEventListener('visibilitychange', () => { if (!document.hidden) backfill(); });   // back in front: a running time or rating the database didn't have yesterday may be there today
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }
